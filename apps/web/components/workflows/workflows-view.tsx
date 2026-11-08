@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Copy, History, Loader2, Network, Plus, Route, Trash2, X } from "lucide-react";
-import { createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflowRuns, getWorkflowTemplates, getWorkflows, runWorkflow } from "@/services/api";
+import { ArrowUpRight, Copy, History, Loader2, Network, Pencil, Plus, Route, Trash2, X } from "lucide-react";
+import { createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflowRuns, getWorkflowTemplates, getWorkflows, runWorkflow, updateWorkflow } from "@/services/api";
 import type { WorkflowData, WorkflowRunHistory, WorkflowRunResult, WorkflowTemplate } from "@/types";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -21,13 +21,15 @@ const SAFE_AGENTS = ["Planner", "Research", "Critic", "Memory"];
 function WorkflowForm({
   onCreated,
   onCancel,
+  workflow,
 }: {
   onCreated: () => void;
   onCancel: () => void;
+  workflow?: WorkflowData;
 }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [agents, setAgents] = useState<string[]>(["Planner"]);
+  const [name, setName] = useState(workflow?.name ?? "");
+  const [description, setDescription] = useState(workflow?.description ?? "");
+  const [agents, setAgents] = useState<string[]>(workflow?.agents ?? ["Planner"]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,11 +46,13 @@ function WorkflowForm({
     setSubmitting(true);
     setError(null);
     try {
-      await createWorkflow({
+      const payload = {
         name: name.trim(),
         description: description.trim(),
         agents,
-      });
+      };
+      if (workflow?.id) await updateWorkflow(workflow.id, payload);
+      else await createWorkflow(payload);
       onCreated();
     } catch (err) {
       setError(
@@ -61,7 +65,7 @@ function WorkflowForm({
   return (
     <div className="rounded-[24px] border bg-surface p-5 sm:p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">New workflow</h2>
+        <h2 className="text-sm font-semibold">{workflow ? "Edit workflow" : "New workflow"}</h2>
         <button
           type="button"
           onClick={onCancel}
@@ -118,7 +122,7 @@ function WorkflowForm({
           {submitting ? (
             <Loader2 className="mr-2 size-3.5 animate-spin" />
           ) : null}
-          {submitting ? "Creating..." : "Create workflow"}
+          {submitting ? "Saving..." : workflow ? "Save workflow" : "Create workflow"}
         </Button>
         <Button
           size="sm"
@@ -161,6 +165,7 @@ export function WorkflowsView() {
   const [error, setError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<WorkflowData | undefined>();
   const [runningId, setRunningId] = useState<string | null>(null);
   const [runInput, setRunInput] = useState("");
   const [running, setRunning] = useState(false);
@@ -220,6 +225,7 @@ export function WorkflowsView() {
 
   const refresh = useCallback(() => {
     setCreating(false);
+    setEditing(undefined);
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
 
@@ -281,7 +287,7 @@ export function WorkflowsView() {
         description="Reusable paths that coordinate specialists from first request to reviewed result."
         action={
           <Button
-            onClick={() => setCreating((v) => !v)}
+            onClick={() => { setEditing(undefined); setCreating((v) => !v); }}
             disabled={creating ? false : loading || error}>
             {creating ? (
               <X className="mr-2 size-3.5" />
@@ -297,7 +303,8 @@ export function WorkflowsView() {
           <div className="mb-5">
             <WorkflowForm
               onCreated={refresh}
-              onCancel={() => setCreating(false)}
+              onCancel={() => { setCreating(false); setEditing(undefined); }}
+              workflow={editing}
             />
           </div>
         ) : null}
@@ -430,7 +437,8 @@ export function WorkflowsView() {
 
                   <div className="mt-auto flex items-center border-t pt-5 text-xs text-muted-text">
                     <span>{workflow.runs} total runs</span>
-                    <button type="button" className="ml-auto mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Show history for ${workflow.name}`} onClick={() => void showHistory(workflowId)}><History className="size-3.5" /></button>
+                    <button type="button" className="ml-auto mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Edit ${workflow.name}`} onClick={() => { setEditing(workflow); setCreating(true); }}><Pencil className="size-3.5" /></button>
+                    <button type="button" className="mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Show history for ${workflow.name}`} onClick={() => void showHistory(workflowId)}><History className="size-3.5" /></button>
                     <button type="button" className="mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Duplicate ${workflow.name}`} onClick={() => void duplicateWorkflow(workflowId).then(refresh).catch((err) => setRunError(err instanceof Error ? err.message : "Could not duplicate workflow."))}><Copy className="size-3.5" /></button>
                     <button type="button" className="mr-2 rounded-full border p-2 text-red-600 hover:bg-red-50" aria-label={`Delete ${workflow.name}`} onClick={() => void removeWorkflow(workflowId)}><Trash2 className="size-3.5" /></button>
                     <Tooltip
