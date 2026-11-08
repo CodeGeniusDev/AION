@@ -29,6 +29,8 @@ import type {
   WorkflowCreatePayload,
   WorkflowData,
   WorkflowRunResponse,
+  WorkflowRunHistory,
+  WorkflowTemplate,
   WorkflowsResponse,
 } from "@/types";
 
@@ -84,6 +86,7 @@ async function request<T>(
       }
       throw new Error(detail || `AION API returned ${response.status}`);
     }
+    if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   } finally {
     window.clearTimeout(timer);
@@ -126,6 +129,28 @@ export function createWorkflow(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function getWorkflowTemplates(): Promise<WorkflowTemplate[]> {
+  return request<WorkflowTemplate[]>("/api/workflows/templates");
+}
+
+export function updateWorkflow(id: string, payload: WorkflowCreatePayload): Promise<WorkflowData> {
+  return request<WorkflowData>(`/api/workflows/${encodeURIComponent(id)}`, {
+    method: "PATCH", body: JSON.stringify(payload),
+  });
+}
+
+export function duplicateWorkflow(id: string): Promise<WorkflowData> {
+  return request<WorkflowData>(`/api/workflows/${encodeURIComponent(id)}/duplicate`, { method: "POST" });
+}
+
+export function deleteWorkflow(id: string): Promise<void> {
+  return request<void>(`/api/workflows/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function getWorkflowRuns(id: string): Promise<WorkflowRunHistory[]> {
+  return request<WorkflowRunHistory[]>(`/api/workflows/${encodeURIComponent(id)}/runs`);
 }
 
 /** Runs a workflow through the real WorkflowRunner (manual mode). Live agent

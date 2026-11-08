@@ -8,8 +8,8 @@ genuine execution counter and ``state`` reflects real in-flight executions
 
 Rows survive process restarts when ``AION_WORKFLOW_DB_PATH`` points at a
 file; otherwise the store is an in-memory SQLite DB for the life of the
-process. The three demo workflows are seeded once (empty table only) as real
-rows — with real ``runs=0`` counters, not the fake demo numbers.
+process. A fresh store is intentionally empty: workflows are created only by
+an explicit user action.
 """
 
 import json
@@ -69,34 +69,6 @@ def _is_stale(updated_at: str) -> bool:
     return datetime.now(timezone.utc) - ts > timedelta(seconds=RUNNING_STALE_SECONDS)
 
 
-# The three demo workflows, seeded once as real rows. agent_ids are the
-# canonical model-safe chat AgentIds; agents preserves the exact display
-# names the previous demo response used (frontend contract unchanged).
-SEED_WORKFLOWS: list[dict] = [
-    {
-        "id": "deep-research",
-        "name": "Deep Research",
-        "description": "Investigate a question, challenge the findings, and save the useful context.",
-        "agents": ["Planner", "Research", "Critic", "Memory"],
-        "agent_ids": ["planner", "researcher", "critic", "memory"],
-    },
-    {
-        "id": "decision-brief",
-        "name": "Decision Brief",
-        "description": "Turn complex inputs into a focused recommendation with reviewed evidence.",
-        "agents": ["Research", "Critic", "Planner"],
-        "agent_ids": ["researcher", "critic", "planner"],
-    },
-    {
-        "id": "knowledge-capture",
-        "name": "Knowledge Capture",
-        "description": "Structure new information and route it into the appropriate memory layer.",
-        "agents": ["Memory", "Critic"],
-        "agent_ids": ["memory", "critic"],
-    },
-]
-
-
 class WorkflowStoreInterface:
     """Storage-agnostic contract for workflow persistence."""
 
@@ -112,6 +84,8 @@ class WorkflowStoreInterface:
         self, workflow_id: str, *, last_task_id: str | None = None, error: str | None = None,
     ) -> WorkflowRecord | None: ...
 
+    def delete(self, workflow_id: str) -> bool: ...
+
 
 class SQLiteWorkflowStore(WorkflowStoreInterface):
     _TABLE = "workflows"
@@ -125,7 +99,6 @@ class SQLiteWorkflowStore(WorkflowStoreInterface):
         )
         self._connection.row_factory = sqlite3.Row
         self._init_schema()
-        self._seed_once()
 
     @contextmanager
     def _cursor(self):
@@ -155,26 +128,19 @@ class SQLiteWorkflowStore(WorkflowStoreInterface):
                     updated_at    TEXT NOT NULL
                 )
             """)
-
-    def _seed_once(self) -> None:
-        """Insert the 3 demo workflows only when the table is empty, so a
-        restart never duplicates or resurrects deleted rows."""
-        with self._cursor() as cursor:
-            cursor.execute(f"SELECT COUNT(*) AS n FROM {self._TABLE}")
-            if cursor.fetchone()["n"] > 0:
-                return
-            now = _utcnow()
-            for seed in SEED_WORKFLOWS:
-                cursor.execute(
-                    f"INSERT INTO {self._TABLE} (id, name, description, agents_json, "
-                    "agent_ids_json, runs, state, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, 0, 'Ready', ?, ?)",
-                    (
-                        seed["id"], seed["name"], seed["description"],
-                        json.dumps(seed["agents"]), json.dumps(seed["agent_ids"]),
-                        now, now,
-                    ),
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS workflow_runs (
+                    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                    workflow_id   TEXT NOT NULL,
+                    started_at    TEXT NOT NULL,
+                    finished_at   TEXT,
+                    duration_ms   INTEGER,
+                    status        TEXT NOT NULL,
+                    output        TEXT NOT NULL DEFAULT '',
+                    error         TEXT,
+                    task_id       TEXT
                 )
+            """)
 
     # ------------------------------------------------------------------
     # Reads
@@ -268,6 +234,51 @@ class SQLiteWorkflowStore(WorkflowStoreInterface):
                 (last_task_id, error, _utcnow(), workflow_id),
             )
         return self.get(workflow_id)
+
+    def delete(self, workflow_id: str) -> bool:
+        with self._cursor() as cursor:
+            cursor.execute(f"DELETE FROM {self._TABLE} WHERE id = ?", (workflow_id,))
+            deleted = cursor.rowcount == 1
+            if deleted:
+                cursor.execute("DELETE FROM workflow_runs WHERE workflow_id = ?", (workflow_id,))
+        return deleted
+
+    def update(self, workflow_id: str, *, name: str, description: str,
+               agents: list[str], agent_ids: list[str]) -> WorkflowRecord | None:
+        with self._cursor() as cursor:
+            cursor.execute(
+                f"UPDATE {self._TABLE} SET name = ?, description = ?, agents_json = ?, "
+                "agent_ids_json = ?, updated_at = ? WHERE id = ?",
+                (name, description, json.dumps(agents), json.dumps(agent_ids), _utcnow(), workflow_id),
+            )
+        return self.get(workflow_id)
+
+    def start_run(self, workflow_id: str, *, started_at: str) -> int:
+        with self._cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO workflow_runs (workflow_id, started_at, status) VALUES (?, ?, 'running')",
+                (workflow_id, started_at),
+            )
+            return int(cursor.lastrowid)
+
+    def finish_history(self, run_id: int, *, finished_at: str, duration_ms: int,
+                       status: str, output: str = "", error: str | None = None,
+                       task_id: str | None = None) -> None:
+        with self._cursor() as cursor:
+            cursor.execute(
+                "UPDATE workflow_runs SET finished_at = ?, duration_ms = ?, status = ?, "
+                "output = ?, error = ?, task_id = ? WHERE id = ?",
+                (finished_at, duration_ms, status, output, error, task_id, run_id),
+            )
+
+    def list_runs(self, workflow_id: str) -> list[dict]:
+        with self._cursor() as cursor:
+            cursor.execute(
+                "SELECT id, workflow_id, started_at, finished_at, duration_ms, status, output, error, task_id "
+                "FROM workflow_runs WHERE workflow_id = ? ORDER BY id DESC",
+                (workflow_id,),
+            )
+            return [dict(row) for row in cursor.fetchall()]
 
     @staticmethod
     def _row_to_record(row: sqlite3.Row) -> WorkflowRecord:

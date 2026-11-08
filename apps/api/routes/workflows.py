@@ -16,16 +16,29 @@ from models.workflows import (
     WorkflowCreateRequest,
     WorkflowRunRequest,
     WorkflowRunResponse,
+    WorkflowRunHistory,
+    WorkflowTemplate,
+    WorkflowUpdateRequest,
     WorkflowsResponse,
 )
 from services.workflows_service import (
     create_workflow,
+    duplicate_workflow,
     get_workflow,
     get_workflows,
+    list_run_history,
     run_workflow,
+    update_workflow,
+    WORKFLOW_TEMPLATES,
 )
 
 router = APIRouter(tags=["workflows"])
+
+
+@router.get("/workflows/templates", response_model=list[WorkflowTemplate])
+async def workflow_templates() -> list[WorkflowTemplate]:
+    """Return optional templates; they are not persisted until selected."""
+    return WORKFLOW_TEMPLATES
 
 
 @router.get("/workflows", response_model=WorkflowsResponse)
@@ -46,6 +59,27 @@ async def create_workflow_route(payload: WorkflowCreateRequest) -> Workflow:
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to create workflow: {exc}") from exc
+
+
+@router.patch("/workflows/{workflow_id}", response_model=Workflow)
+async def update_workflow_route(workflow_id: str, payload: WorkflowUpdateRequest) -> Workflow:
+    return update_workflow(get_default_workflow_store(), workflow_id, payload)
+
+
+@router.post("/workflows/{workflow_id}/duplicate", response_model=Workflow, status_code=201)
+async def duplicate_workflow_route(workflow_id: str) -> Workflow:
+    return duplicate_workflow(get_default_workflow_store(), workflow_id)
+
+
+@router.delete("/workflows/{workflow_id}", status_code=204)
+async def delete_workflow_route(workflow_id: str) -> None:
+    if not get_default_workflow_store().delete(workflow_id):
+        raise HTTPException(status_code=404, detail="Workflow not found")
+
+
+@router.get("/workflows/{workflow_id}/runs", response_model=list[WorkflowRunHistory])
+async def workflow_runs(workflow_id: str) -> list[WorkflowRunHistory]:
+    return list_run_history(get_default_workflow_store(), workflow_id)
 
 
 @router.post("/workflows/{workflow_id}/run", response_model=WorkflowRunResponse)

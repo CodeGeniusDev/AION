@@ -203,6 +203,25 @@ export interface WorkflowCreatePayload {
   agents: string[];
 }
 
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  description: string;
+  agents: string[];
+}
+
+export interface WorkflowRunHistory {
+  id: number;
+  workflow_id: string;
+  started_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+  status: string;
+  output: string;
+  error: string | null;
+  task_id: string | null;
+}
+
 export interface WorkflowRunResult {
   task_id: string;
   status: string;

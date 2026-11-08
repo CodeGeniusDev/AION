@@ -29,6 +29,29 @@ class WorkflowCreateRequest(BaseModel):
     agents: list[str] = Field(min_length=1, max_length=8)
 
 
+class WorkflowUpdateRequest(WorkflowCreateRequest):
+    """Editable workflow fields; the same safety validation applies."""
+
+
+class WorkflowRunHistory(BaseModel):
+    id: int
+    workflow_id: str
+    started_at: str
+    finished_at: str | None = None
+    duration_ms: int | None = None
+    status: str
+    output: str = ""
+    error: str | None = None
+    task_id: str | None = None
+
+
+class WorkflowTemplate(BaseModel):
+    id: str
+    name: str
+    description: str
+    agents: list[str]
+
+
 class WorkflowRunRequest(BaseModel):
     """POST /api/workflows/{id}/run body."""
 

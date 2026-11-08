@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Loader2, Network, Plus, Route, X } from "lucide-react";
-import { createWorkflow, getWorkflows, runWorkflow } from "@/services/api";
-import type { WorkflowData, WorkflowRunResult } from "@/types";
+import { ArrowUpRight, Copy, History, Loader2, Network, Plus, Route, Trash2, X } from "lucide-react";
+import { createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflowRuns, getWorkflowTemplates, getWorkflows, runWorkflow } from "@/services/api";
+import type { WorkflowData, WorkflowRunHistory, WorkflowRunResult, WorkflowTemplate } from "@/types";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -165,6 +165,8 @@ export function WorkflowsView() {
   const [runInput, setRunInput] = useState("");
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<Record<string, WorkflowRunResult>>({});
+  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
+  const [history, setHistory] = useState<Record<string, WorkflowRunHistory[]>>({});
   const [runError, setRunError] = useState<string | null>(null);
   const { subscribe } = useRealtime();
 
@@ -207,6 +209,10 @@ export function WorkflowsView() {
   }, [loadAttempt]);
 
   useEffect(() => {
+    getWorkflowTemplates().then(setTemplates).catch(() => setTemplates([]));
+  }, []);
+
+  useEffect(() => {
     const refresh = () => setLoadAttempt((attempt) => attempt + 1);
     const unsubscribers = [subscribe("workflow.run.updated", refresh), subscribe("resync", refresh)];
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
@@ -216,6 +222,30 @@ export function WorkflowsView() {
     setCreating(false);
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
+
+  const handleUseTemplate = async (template: WorkflowTemplate) => {
+    setRunError(null);
+    try {
+      await createWorkflow({ name: template.name.replace(/ template$/i, ""), description: template.description, agents: template.agents });
+      refresh();
+    } catch (err) {
+      setRunError(err instanceof Error ? err.message : "Could not use this template.");
+    }
+  };
+
+  const removeWorkflow = async (id: string) => {
+    if (!window.confirm("Delete this workflow and its run history?")) return;
+    try { await deleteWorkflow(id); refresh(); } catch (err) { setRunError(err instanceof Error ? err.message : "Could not delete workflow."); }
+  };
+
+  const showHistory = async (id: string) => {
+    try {
+      const runs = await getWorkflowRuns(id);
+      setHistory((prev) => ({ ...prev, [id]: runs }));
+    } catch (err) {
+      setRunError(err instanceof Error ? err.message : "Could not load run history.");
+    }
+  };
 
   const startRun = (id: string) => {
     setRunningId(id);
@@ -272,6 +302,24 @@ export function WorkflowsView() {
           </div>
         ) : null}
 
+        {!loading && templates.length > 0 ? (
+          <section className="mb-5 rounded-[24px] border border-dashed bg-muted/40 p-5 sm:p-6">
+            <div>
+              <h2 className="text-sm font-semibold">Templates</h2>
+              <p className="mt-1 text-xs text-muted-text">Optional starting points. A workflow is created only when you choose Use template.</p>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {templates.map((template) => (
+                <div key={template.id} className="rounded-[18px] border bg-surface p-4">
+                  <p className="text-sm font-semibold">{template.name}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-text">{template.description}</p>
+                  <Button className="mt-3" size="sm" variant="outline" onClick={() => void handleUseTemplate(template)}>Use template</Button>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         {loading ? (
           <div
             aria-label="Loading workflows"
@@ -311,7 +359,9 @@ export function WorkflowsView() {
         ) : (
           <div className="grid gap-5 lg:grid-cols-3">
             {visibleWorkflows.map((workflow, index) => {
-              const result = workflow.id ? results[workflow.id] : undefined;
+              if (!workflow.id) return null;
+              const workflowId = workflow.id;
+              const result = results[workflowId];
               const isOpen = runningId === workflow.id;
               return (
                 <article
@@ -380,6 +430,9 @@ export function WorkflowsView() {
 
                   <div className="mt-auto flex items-center border-t pt-5 text-xs text-muted-text">
                     <span>{workflow.runs} total runs</span>
+                    <button type="button" className="ml-auto mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Show history for ${workflow.name}`} onClick={() => void showHistory(workflowId)}><History className="size-3.5" /></button>
+                    <button type="button" className="mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Duplicate ${workflow.name}`} onClick={() => void duplicateWorkflow(workflowId).then(refresh).catch((err) => setRunError(err instanceof Error ? err.message : "Could not duplicate workflow."))}><Copy className="size-3.5" /></button>
+                    <button type="button" className="mr-2 rounded-full border p-2 text-red-600 hover:bg-red-50" aria-label={`Delete ${workflow.name}`} onClick={() => void removeWorkflow(workflowId)}><Trash2 className="size-3.5" /></button>
                     <Tooltip
                       content={
                         workflow.id ? "Run this workflow" : "Unavailable"
@@ -387,15 +440,21 @@ export function WorkflowsView() {
                       <button
                         type="button"
                         onClick={() =>
-                          workflow.id ? startRun(workflow.id) : undefined
+                          startRun(workflowId)
                         }
-                        disabled={!workflow.id}
+                        disabled={false}
                         className="ml-auto grid size-9 place-items-center rounded-full bg-primary text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-muted"
                         aria-label={`Run ${workflow.name}`}>
                         <ArrowUpRight className="size-4" />
                       </button>
                     </Tooltip>
                   </div>
+                  {history[workflowId] ? (
+                    <div className="mt-3 rounded-[16px] border bg-muted p-3 text-xs">
+                      <p className="font-semibold">Run history</p>
+                      {history[workflowId].length === 0 ? <p className="mt-2 text-muted-text">No runs yet.</p> : history[workflowId].map((run) => <div key={run.id} className="mt-2 border-t pt-2"><span className="font-medium">{run.status}</span> · {run.duration_ms ?? 0} ms{run.error ? ` · ${run.error}` : ""}</div>)}
+                    </div>
+                  ) : null}
                 </article>
               );
             })}

@@ -18,6 +18,7 @@ import memory.workflow_store as workflow_store_module
 import services.workflows_service as workflows_service
 from main import app
 from memory.workflow_store import SQLiteWorkflowStore, WorkflowRecord
+from memory.alert_store import AlertStore
 from models.chat import ChatResponse
 from models.workflows import WorkflowCreateRequest
 
@@ -76,31 +77,33 @@ def isolate_default_store():
 
 
 # ---------------------------------------------------------------------------
-# Store: schema + one-time seed + idempotency
+# Store: schema starts empty; rows are explicit user actions
 # ---------------------------------------------------------------------------
 
 
-def test_seeds_three_demo_workflows_once(store):
-    ids = {w.id for w in store.list_all()}
-    assert ids == {"deep-research", "decision-brief", "knowledge-capture"}
-    # Counters start real (0), not the old fake demo numbers.
-    assert all(w.runs == 0 for w in store.list_all())
+def test_fresh_store_has_no_workflows(store):
+    assert store.list_all() == []
 
 
-def test_seed_is_idempotent_across_reopen(tmp_path):
+def test_fresh_alert_store_has_no_startup_welcome_alert(tmp_path):
+    alerts = AlertStore(str(tmp_path / "alerts.db"))
+    assert alerts.list_all(limit=20) == []
+
+
+def test_empty_store_stays_empty_across_reopen(tmp_path):
     db = str(tmp_path / "wf.db")
     SQLiteWorkflowStore(db)
     second = SQLiteWorkflowStore(db)  # reopen same file
-    assert len(second.list_all()) == 3  # not re-seeded to 6
+    assert second.list_all() == []
 
 
-def test_seed_respects_deletions_on_reopen(tmp_path):
+def test_deleted_workflow_stays_deleted_on_reopen(tmp_path):
     db = str(tmp_path / "wf.db")
     first = SQLiteWorkflowStore(db)
-    with first._cursor() as cursor:
-        cursor.execute("DELETE FROM workflows WHERE id = 'deep-research'")
+    first.create(_record(id="wf-persist"))
+    assert first.delete("wf-persist") is True
     second = SQLiteWorkflowStore(db)
-    assert {w.id for w in second.list_all()} == {"decision-brief", "knowledge-capture"}
+    assert second.list_all() == []
 
 
 def test_list_shape_is_backward_compatible(store):
@@ -237,17 +240,16 @@ def test_run_unknown_workflow_is_404(store):
 # ---------------------------------------------------------------------------
 
 
-def test_endpoint_list_seeded_real_rows(isolate_default_store):
+def test_endpoint_list_starts_empty(isolate_default_store):
     body = client.get("/api/workflows").json()
-    assert body["total"] == 3
-    assert {"deep-research", "decision-brief", "knowledge-capture"} <= {w["id"] for w in body["items"]}
-    assert all(w["runs"] == 0 for w in body["items"])
+    assert body == {"items": [], "total": 0}
 
 
 def test_endpoint_get_single(isolate_default_store):
-    response = client.get("/api/workflows/deep-research")
+    created = client.post("/api/workflows", json={"name": "Stored", "description": "", "agents": ["Planner"]}).json()
+    response = client.get(f"/api/workflows/{created['id']}")
     assert response.status_code == 200
-    assert response.json()["name"] == "Deep Research"
+    assert response.json()["name"] == "Stored"
 
 
 def test_endpoint_get_unknown_404(isolate_default_store):
@@ -263,6 +265,24 @@ def test_endpoint_create_and_reject_bad_agent(isolate_default_store):
     assert bad.status_code == 400
 
 
+def test_endpoint_templates_are_not_workflows_until_selected(isolate_default_store):
+    templates = client.get("/api/workflows/templates").json()
+    assert templates and client.get("/api/workflows").json()["total"] == 0
+    template = templates[0]
+    created = client.post("/api/workflows", json=template | {"name": template["name"].replace(" template", "")})
+    assert created.status_code == 201
+    assert client.get("/api/workflows").json()["total"] == 1
+
+
+def test_endpoint_edit_duplicate_delete_and_run_history(isolate_default_store):
+    created = client.post("/api/workflows", json={"name": "Editable", "description": "old", "agents": ["Planner"]}).json()
+    edited = client.patch(f"/api/workflows/{created['id']}", json={"name": "Edited", "description": "new", "agents": ["Planner", "Critic"]})
+    assert edited.status_code == 200 and edited.json()["name"] == "Edited"
+    duplicate = client.post(f"/api/workflows/{created['id']}/duplicate")
+    assert duplicate.status_code == 201 and duplicate.json()["runs"] == 0
+    assert client.delete(f"/api/workflows/{duplicate.json()['id']}").status_code == 204
+
+
 def test_endpoint_run_increments_counter_real_flow(isolate_default_store):
     created = client.post("/api/workflows", json={"name": "Run Flow", "description": "", "agents": ["Planner", "Critic"]}).json()
     before = created["runs"]
@@ -274,6 +294,16 @@ def test_endpoint_run_increments_counter_real_flow(isolate_default_store):
     # run block reflects the real (development-mode) runner response contract
     for field in ("task_id", "status", "answer", "confidence", "processing_time_ms"):
         assert field in body["run"]
+    history = client.get(f"/api/workflows/{created['id']}/runs")
+    assert history.status_code == 200 and history.json()[0]["status"] == "completed"
+
+
+def test_run_publishes_start_and_finish_events(store, monkeypatch):
+    events = []
+    monkeypatch.setattr("realtime.publishers.publish_workflow_run_updated", lambda *args, **kwargs: events.append(kwargs["status"]))
+    created = workflows_service.create_workflow(store, WorkflowCreateRequest(name="Events", agents=["Planner"]))
+    asyncio.run(workflows_service.run_workflow(store, _FakeRunner(), created.id, "hello"))
+    assert events == ["running", "completed"]
 
 
 def test_endpoint_run_rejects_empty_input(isolate_default_store):

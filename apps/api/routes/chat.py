@@ -20,14 +20,6 @@ conversation_store = ConversationStore()
 # When AION_MEMORY_DB_PATH is set (e.g. Docker volume), alerts survive restarts.
 alert_store = AlertStore(db_path=settings.memory_db_path or ":memory:")
 
-# Seed a welcome alert so the notifications page is not empty on first load.
-alert_store.create(
-    title="Welcome to AION",
-    description="AION is ready. Send a message in Chat to get started — task completions and system events will appear here.",
-    category="system",
-    tone="info",
-)
-
 logger = get_logger("routes.chat")
 
 # Rate limiting on /api/chat only — the only compute-heavy endpoint.

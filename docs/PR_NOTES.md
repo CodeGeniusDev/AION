@@ -211,3 +211,21 @@ removing demo/fake data. This sub-step changes documentation only; no shared
 startup seeds, the memory `count * 4` capacity presentation, the welcome-alert
 startup seed, disabled Research/Agent controls, and explicit future-integration
 placeholders. Implementation is paused at 3A pending approval.
+
+## 13. UI Phase 3B — real workflows
+
+Shared `apps/api` files changed in 3B:
+
+| File | Change |
+| --- | --- |
+| `memory/workflow_store.py` | Removed startup seeds; added workflow CRUD and persistent run-history table. |
+| `models/workflows.py` | Added additive update, template, and run-history schemas. |
+| `services/workflows_service.py` | Added safe templates, edit/duplicate/history operations, and start/finish SSE events. |
+| `routes/workflows.py` | Added additive template, edit, duplicate, delete, and run-history endpoints. |
+| `routes/chat.py` | Removed the startup welcome-alert seed. |
+| `tests/test_workflows.py` | Proves fresh stores are empty, unsafe agents are rejected, CRUD/templates/history work, and SSE start/finish events publish. |
+
+The frontend workflow page now renders user-clicked template suggestions,
+real CRUD/history actions, and live run refreshes. No desktop, browser, file,
+or social tool can enter a workflow because create and edit share the strict
+model-safe agent whitelist.

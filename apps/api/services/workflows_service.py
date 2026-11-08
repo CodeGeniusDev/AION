@@ -18,6 +18,9 @@ from models.chat import ChatRequest
 from models.workflows import (
     Workflow,
     WorkflowCreateRequest,
+    WorkflowRunHistory,
+    WorkflowTemplate,
+    WorkflowUpdateRequest,
     WorkflowRunResult,
     WorkflowsResponse,
 )
@@ -26,6 +29,21 @@ from models.workflows import (
 # the same set the Gemini function declarations expose (calculator/text/
 # datetime tools aside); no desktop/bridge agent exists in this vocabulary.
 MODEL_SAFE_AGENTS: set[str] = {"planner", "researcher", "critic", "memory"}
+
+WORKFLOW_TEMPLATES = [
+    WorkflowTemplate(
+        id="research-brief",
+        name="Research brief template",
+        description="Plan, investigate, and review a focused research question.",
+        agents=["Planner", "Research", "Critic"],
+    ),
+    WorkflowTemplate(
+        id="memory-capture",
+        name="Memory capture template",
+        description="Structure a finding and check it before saving context.",
+        agents=["Planner", "Memory", "Critic"],
+    ),
+]
 
 # Accepted display-name aliases at the API surface (case-insensitive).
 _AGENT_ALIASES: dict[str, str] = {
@@ -93,6 +111,39 @@ def create_workflow(store: SQLiteWorkflowStore, payload: WorkflowCreateRequest) 
     return stored.to_public()
 
 
+def update_workflow(store: SQLiteWorkflowStore, workflow_id: str, payload: WorkflowUpdateRequest) -> Workflow:
+    if store.get(workflow_id) is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    agent_ids = normalize_agents(payload.agents)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Workflow name must not be empty")
+    updated = store.update(
+        workflow_id, name=name, description=payload.description.strip(),
+        agents=[a.strip() for a in payload.agents if a.strip()], agent_ids=agent_ids,
+    )
+    assert updated is not None
+    return updated.to_public()
+
+
+def duplicate_workflow(store: SQLiteWorkflowStore, workflow_id: str) -> Workflow:
+    source = store.get(workflow_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    copy = WorkflowRecord(
+        id=f"wf-{uuid4().hex[:8]}", name=f"{source.name} copy", description=source.description,
+        agents=list(source.agents), agent_ids=list(source.agent_ids), runs=0, state="Ready",
+        created_at=_now(), updated_at=_now(),
+    )
+    return store.create(copy).to_public()
+
+
+def list_run_history(store: SQLiteWorkflowStore, workflow_id: str) -> list[WorkflowRunHistory]:
+    if store.get(workflow_id) is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    return [WorkflowRunHistory(**row) for row in store.list_runs(workflow_id)]
+
+
 async def run_workflow(
     store: SQLiteWorkflowStore, runner, workflow_id: str, user_input: str,
 ) -> tuple[Workflow, WorkflowRunResult]:
@@ -118,6 +169,11 @@ async def run_workflow(
             detail="Workflow is already running; wait for the current run to finish.",
         )
 
+    from realtime.publishers import publish_workflow_run_updated
+    from config import settings as _settings
+    started_at = _now()
+    run_id = store.start_run(workflow_id, started_at=started_at)
+    publish_workflow_run_updated(_settings.default_tenant_id, workflow_id=workflow_id, status="running")
     request = ChatRequest(
         message=user_input.strip(),
         mode="manual",
@@ -127,12 +183,12 @@ async def run_workflow(
         response = await runner.run(request, tenant_id=None)
     except Exception as exc:  # runner blew up — record and release the claim
         store.finish_run(workflow_id, error=str(exc)[:300])
+        finished_at = _now()
+        store.finish_history(run_id, finished_at=finished_at, duration_ms=0, status="failed", error=str(exc)[:300])
         final = store.get(workflow_id)
         assert final is not None
         # Phase 2B: notify SSE subscribers of workflow run state change.
         try:
-            from realtime.publishers import publish_workflow_run_updated
-            from config import settings as _settings
             publish_workflow_run_updated(_settings.default_tenant_id, workflow_id=workflow_id, status="failed")
         except Exception:
             pass
@@ -145,10 +201,12 @@ async def run_workflow(
     error = response.error if response.status == "failed" else None
     finished = store.finish_run(workflow_id, last_task_id=response.task_id, error=error)
     assert finished is not None
+    store.finish_history(
+        run_id, finished_at=_now(), duration_ms=response.processing_time_ms,
+        status=response.status, output=response.answer, error=response.error, task_id=response.task_id,
+    )
     # Phase 2B: notify SSE subscribers of workflow run state change.
     try:
-        from realtime.publishers import publish_workflow_run_updated
-        from config import settings as _settings
         publish_workflow_run_updated(_settings.default_tenant_id, workflow_id=workflow_id, status=response.status)
     except Exception:
         pass
