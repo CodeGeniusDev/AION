@@ -162,7 +162,7 @@ test.describe("Phase 2E live processes", () => {
     expect(created.ok()).toBeTruthy();
     const approval = (await created.json()) as { id: string };
     await expect(pageB.getByText(approval.id, { exact: false })).toBeVisible({ timeout: 2_000 });
-    console.log(`LIVE TASK/APPROVAL task=${taskTitle} approval=${approval.id} visible_in_context_b=true`);
+    console.error(`LIVE TASK/APPROVAL task=${taskTitle} approval=${approval.id} visible_in_context_b=true`);
 
     const approved = await contextA.request.post(`${API}/api/approvals/${approval.id}/approve`);
     expect(approved.status()).toBe(202);
@@ -186,7 +186,7 @@ test.describe("Phase 2E live processes", () => {
         (component: { name: string }) => component.name === "Desktop Bridge",
       ).status,
     ).toBe("unavailable");
-    console.log(
+    console.error(
       `LIVE HEALTH score_before=${healthyDashboard.system_health} score_after=${offlineDashboard.system_health} bridge=unavailable`,
     );
 
@@ -200,7 +200,7 @@ test.describe("Phase 2E live processes", () => {
     await expect(pendingRow).toContainText("Desktop bridge is offline", { timeout: 2_000 });
     const pendingRowState = await (await contextA.request.get(`${API}/api/approvals/${pendingApproval.id}`)).json();
     expect(pendingRowState.status).toBe("pending_approval");
-    console.log(`LIVE DB ROW after_503 ${JSON.stringify({ id: pendingRowState.id, status: pendingRowState.status, error: pendingRowState.error })}`);
+    console.error(`LIVE DB ROW after_503 ${JSON.stringify({ id: pendingRowState.id, status: pendingRowState.status, error: pendingRowState.error })}`);
 
     bridge = startBridge();
     await waitForBridge();
@@ -209,7 +209,7 @@ test.describe("Phase 2E live processes", () => {
     await expect(pageB.getByText("Agent bridge online", { exact: true })).toBeVisible({ timeout: 5_000 });
     await pendingRow.getByRole("button", { name: "Approve" }).click();
     await waitForApprovalStatus(contextA.request, pendingApproval.id, "completed");
-    console.log(`LIVE BRIDGE restarted=true approval=${pendingApproval.id} status=completed`);
+    console.error(`LIVE BRIDGE restarted=true approval=${pendingApproval.id} status=completed`);
 
     await pageB.route("**/api/stream**", (route) => route.abort());
     await pageB.reload();
@@ -251,8 +251,8 @@ test.describe("Phase 2E live processes", () => {
     resumed.controller.abort();
 
     const raw = captured.join("\n");
-    console.log(`LIVE SSE EVENT IDS before=${firstEvent.id} after=${secondEvent.id}`);
-    console.log(`LIVE SSE PAYLOADS ${raw}`);
+    console.error(`LIVE SSE EVENT IDS before=${firstEvent.id} after=${secondEvent.id}`);
+    console.error(`LIVE SSE PAYLOADS ${raw}`);
     expect(raw).not.toMatch(/AION_AGENT_SECRET|X-Aion-Secret|token_hash|approval_token|grant_token|content/);
   });
 });
