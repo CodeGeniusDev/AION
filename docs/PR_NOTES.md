@@ -171,3 +171,22 @@ declarations and all existing response shapes remain untouched.
 | `services/schedule_runner.py`                                             | 1 `publish_schedule_fired()` call after successful fire                                                                               | Scheduled approval requests notify the UI                                                                                |
 | `services/workflows_service.py`                                           | 2 `publish_workflow_run_updated()` calls (failure path, success path)                                                                 | Workflow completion is real-time                                                                                         |
 | `tests/test_realtime_hub_phase2b.py` (NEW)                                | 9 tests: ordering, Last-Event-ID resume, tenant isolation, redaction, backpressure drop-oldest, connection cap, hub-failure isolation | Proves the 6 contract points required by the spec                                                                        |
+
+## 11. UI Overhaul Phase 2E — gates and live E2E
+
+Phase 2E remains additive and isolated from developer data. The theme sweep
+now waits for the requested `data-theme`, computed body background,
+`color-scheme`, fonts, and two animation frames before auditing surfaces and
+contrast. The full Playwright suite ran three consecutive times with retries
+disabled: `57 passed` on each run.
+
+`apps/web/e2e/realtime.spec.ts` runs only with `AION_LIVE_E2E=1`. It starts a
+real `aion_desktop.bridge` process with a test-only environment secret and a
+disposable workspace, then proves task/approval visibility across two browser
+contexts, exactly-once `file_write`, bridge kill → health score reduction and
+pending 503, bridge restart → live recovery, UI reconnect state, and
+Last-Event-ID replay. The captured SSE payloads contain only event type, id,
+task id and status; no secret, token, or unredacted parameter data is emitted.
+
+The shared Gemini declaration contract is unchanged and still exactly:
+`calculator`, `text_analysis`, `current_datetime`.
