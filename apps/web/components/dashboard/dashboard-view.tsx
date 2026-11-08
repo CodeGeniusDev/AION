@@ -109,18 +109,21 @@ export function DashboardView() {
                   description="Tasks coordinated across your workspace"
                   value={data.total_tasks}
                   tone="peach"
+                  href="/tasks"
                 />
                 <SummaryCard
                   title="Active Agents"
                   description="Specialists ready to collaborate"
                   value={data.active_agents}
                   tone="blue"
+                  href="/agents"
                 />
                 <SummaryCard
                   title="Saved Memories"
                   description="Useful context retained by AION"
                   value={data.saved_memories}
                   tone="grey"
+                  href="/memory"
                 />
               </div>
               <section

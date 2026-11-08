@@ -20,6 +20,7 @@ Response fields mapped honestly, not invented:
 """
 
 import agents  # noqa: F401 — import triggers agent registration into the registry
+from datetime import datetime, timezone
 from agents.registry import registry
 from models.agents import Agent, AgentsResponse
 from models.cognitive_dna import AgentIdentity
@@ -49,7 +50,7 @@ def _confidence_percent(identity: AgentIdentity) -> int:
     if identity.capabilities:
         best = max(capability.declared_proficiency for capability in identity.capabilities)
         return round(best * 100)
-    return 50
+    return 0
 
 
 def get_agents() -> AgentsResponse:
@@ -63,6 +64,17 @@ def get_agents() -> AgentsResponse:
             status=_status(identity),
             confidence=_confidence_percent(identity),
             specialty=_best_capability_name(identity),
+            measured_success_rate=identity.performance.success_rate,
+            total_runs=identity.performance.total_runs,
+            successful_runs=identity.performance.successful_runs,
+            runs_last_24h=sum(
+                1 for stamp in identity.performance.run_timestamps
+                if (datetime.now(timezone.utc) - stamp).total_seconds() <= 86_400
+            ),
+            declared_proficiency=max(
+                (capability.declared_proficiency for capability in identity.capabilities),
+                default=0.0,
+            ),
         )
         for identity in identities
     ]

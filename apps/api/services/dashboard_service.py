@@ -30,6 +30,7 @@ from models.dashboard import (
     TaskCounts,
 )
 from services.tasks_service import _parse_agent, _parse_status
+from services.desktop_bridge_client import BridgeError, DesktopBridgeClient
 
 _PROCESS_START_TIME = time.time()
 
@@ -62,15 +63,18 @@ def get_dashboard(store: MemoryStoreInterface) -> DashboardResponse:
 
         # Most recent 10 tasks
         for t in raw_tasks[:10]:
+            failure_reason = t.output.error if t.output is not None else None
             recent_tasks.append(
                 RecentTask(
                     id=t.id,
                     title=t.title,
                     agent=t.agent,
                     status=t.status if t.status in ("completed", "running", "failed", "pending", "pending_approval") else "pending",
-                    confidence=t.confidence if t.confidence else (100 if t.status == "completed" else 0),
+                    confidence=t.confidence,
                     created=t.created,
                     updated=t.updated,
+                    human_title=_human_task_title(t.title),
+                    failure_reason=failure_reason,
                 )
             )
         total_tasks_count = len(raw_tasks)
@@ -95,6 +99,7 @@ def get_dashboard(store: MemoryStoreInterface) -> DashboardResponse:
                         status=st if st in ("completed", "running", "failed") else "completed",
                         confidence=100 if st == "completed" else 0,
                         created=record.created_at.isoformat(),
+                        human_title=_human_task_title(record.content[:80]),
                     )
                 )
         total_tasks_count = len(episodic_records)
@@ -158,6 +163,14 @@ def get_dashboard(store: MemoryStoreInterface) -> DashboardResponse:
                 workload=workload,
                 last_run_at=last_run_str,
                 average_latency_ms=identity.performance.average_latency_ms,
+                runs_last_24h=sum(
+                    1 for stamp in identity.performance.run_timestamps
+                    if (datetime.now(timezone.utc) - stamp).total_seconds() <= 86_400
+                ),
+                declared_proficiency={
+                    "label": "declared",
+                    "value": max((cap.declared_proficiency for cap in identity.capabilities), default=0.0),
+                },
             )
         )
 
@@ -197,7 +210,7 @@ def get_dashboard(store: MemoryStoreInterface) -> DashboardResponse:
         score=score,
         status=health_status,
         uptime_seconds=uptime_seconds,
-        calculation="Weighted: Backend Core (15%), Cognitive Memory (20%), Agent Registry (20%), Task Service (15%), Cognitive Bus (15%), Gemini Engine (15%).",
+        calculation="Weighted: Backend Core (15%), Cognitive Memory (20%), Agent Registry (20%), Task Service (15%), Cognitive Bus (15%), Gemini Engine (5%), Desktop Bridge (10%).",
         components=components,
     )
 
@@ -310,7 +323,7 @@ def _evaluate_system_health(
         )
         score += 5
 
-    # 6. Gemini LLM Engine (weight 15)
+    # 6. Gemini LLM Engine (weight 5)
     gemini_key_present = bool(settings.gemini_api_key)
     gemini_calls_enabled = settings.model_calls_enabled
 
@@ -319,7 +332,7 @@ def _evaluate_system_health(
             HealthComponentDetail(
                 name="Gemini Engine",
                 status="not_configured",
-                detail="No API key configured (Local heuristic fallback active)",
+                detail="No API key configured (local fallback active)",
             )
         )
         # Not configured earns 0 points
@@ -331,7 +344,7 @@ def _evaluate_system_health(
                 detail="Model calls disabled via configuration",
             )
         )
-        score += 7
+        score += 2
     else:
         from services.gemini import is_circuit_open
         if is_circuit_open():
@@ -342,15 +355,59 @@ def _evaluate_system_health(
                     detail="Circuit breaker active (Rate-limit cooldown)",
                 )
             )
-            score += 7
+            score += 2
         else:
             components.append(
                 HealthComponentDetail(
                     name="Gemini Engine",
                     status="healthy",
-                    detail=f"Connected ({settings.gemini_api_key[:6]}… / gemini-3.6-flash)",
+                    detail="Configured and circuit closed",
                 )
             )
-            score += 15
+            score += 5
+
+    # 7. Optional Desktop Bridge (weight 10).
+    if not settings.agent_secret:
+        components.append(HealthComponentDetail(
+            name="Desktop Bridge",
+            status="not_configured",
+            detail="No bridge secret configured; desktop actions unavailable",
+        ))
+    else:
+        try:
+            DesktopBridgeClient().health()
+            components.append(HealthComponentDetail(
+                name="Desktop Bridge", status="healthy", detail="Bridge health check passed",
+                score_impact=10,
+            ))
+            score += 10
+        except BridgeError:
+            components.append(HealthComponentDetail(
+                name="Desktop Bridge", status="unavailable",
+                detail="Configured bridge is offline; desktop approvals are blocked",
+                score_impact=-10,
+            ))
+
+    try:
+        from memory.approval_store import get_default_approval_store
+        pending = len(get_default_approval_store().list(
+            tenant_id=settings.default_tenant_id, status="pending_approval", limit=500,
+        ))
+        components.append(HealthComponentDetail(
+            name="Approval Ledger", status="healthy",
+            detail=f"Ledger reachable ({pending} pending)",
+        ))
+    except Exception as exc:
+        components.append(HealthComponentDetail(
+            name="Approval Ledger", status="unavailable",
+            detail=f"Ledger unavailable: {str(exc)[:60]}",
+        ))
 
     return components, min(100, score)
+
+
+def _human_task_title(title: str) -> str:
+    if not title.startswith("Chat request:"):
+        return title
+    intent = title.split(":", 1)[1].strip().replace("_", " ")
+    return f"{intent[:1].upper()}{intent[1:]} request"

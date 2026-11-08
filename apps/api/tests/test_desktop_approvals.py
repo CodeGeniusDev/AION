@@ -347,6 +347,17 @@ def test_bridge_unreachable_marks_failed_no_partial_state(store, monkeypatch):
     assert task["status"] == "failed"
 
 
+def test_bridge_offline_preflight_keeps_approval_pending(store, monkeypatch):
+    mock = MockBridgeClient(fail_health=True)
+    monkeypatch.setattr(approval_service_module._default_approval_service, "_bridge_client", mock)
+    approval_id = _request()["approval_id"]
+    response = client.post(f"/api/approvals/{approval_id}/approve")
+    assert response.status_code == 503
+    assert response.json()["detail"]["retry_hint"] == "start the bridge"
+    assert store.get(approval_id).status == "pending_approval"
+    assert mock.register_calls == [] and mock.execute_calls == []
+
+
 def test_bridge_error_response_marks_failed_and_audits(store, monkeypatch):
     mock = MockBridgeClient(result={"success": False, "error": "tool blew up"})
     monkeypatch.setattr(approval_service_module._default_approval_service, "_bridge_client", mock)

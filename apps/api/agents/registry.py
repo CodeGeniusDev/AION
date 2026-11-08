@@ -193,7 +193,9 @@ class AgentRegistry(AgentRegistryInterface):
             if performance.average_latency_ms is None
             else _running_average(performance.average_latency_ms, latency_ms, performance.total_runs)
         )
-        performance.last_run_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        performance.last_run_at = now
+        performance.run_timestamps.append(now)
 
         if not performance.is_consistent():
             # Defensive: should be unreachable given the increments above,

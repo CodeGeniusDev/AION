@@ -264,6 +264,8 @@ class SQLiteTaskStore(TaskStoreInterface):
             created=row["created"],
             output=output,
             updated=row["updated"],
+            human_title=row["title"],
+            failure_reason=output.error if output is not None else None,
         )
 
 

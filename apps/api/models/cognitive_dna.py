@@ -118,6 +118,7 @@ class PerformanceHistory(BaseModel):
     average_confidence: float | None = None
     average_latency_ms: float | None = None
     last_run_at: datetime | None = None
+    run_timestamps: list[datetime] = Field(default_factory=list, exclude=True)
 
     @property
     def success_rate(self) -> float | None:

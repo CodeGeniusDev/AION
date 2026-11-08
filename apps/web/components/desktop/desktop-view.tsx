@@ -35,6 +35,8 @@ const POLL_INTERVAL_MS = 10_000;
 /** History rows whose task output we additionally fetch (bounded so the
  * page never fans out more than 8 detail requests per refresh). */
 const OUTPUT_FETCH_LIMIT = 8;
+export const DESKTOP_BRIDGE_START_CMD =
+  "cd desktop && export AION_AGENT_SECRET=... && python -m aion_desktop.bridge";
 
 type SectionState = "loading" | "ready" | "error";
 
@@ -236,7 +238,7 @@ export function DesktopView() {
               <span className="text-xs text-muted-text">
                 {health?.reachable
                   ? "Approved actions can dispatch now. Executions still require you here."
-                  : "Start the desktop agent (`python -m aion_desktop.cli run`) — pending approvals stay safely queued until it returns."}
+                    : `Start the desktop bridge (${DESKTOP_BRIDGE_START_CMD}) — pending approvals stay safely queued until it returns.`}
               </span>
               <Activity
                 className="ml-auto size-4 text-primary"
@@ -248,16 +250,32 @@ export function DesktopView() {
 
         {/* ── Live approval queue (shared with the Tasks page) ── */}
         <ApprovalQueue
-          fallback={
-            <section
-              aria-label="Approval queue empty"
-              className="flex items-center gap-3 rounded-[24px] border border-success-border bg-success-soft/50 px-5 py-4">
-              <ShieldCheck className="size-4 text-success-text" />
-              <p className="text-sm font-medium text-success-text">
-                Queue is clear — nothing is waiting for your approval.
-              </p>
-            </section>
-          }
+          fallback={(() => {
+            const latest = history[0];
+            const hasSuccessfulRequest = latest?.status === "completed";
+            const hasFailedRequest = latest?.status === "failed";
+            return (
+              <section
+                aria-label="Approval queue empty"
+                className={cn(
+                  "flex items-center gap-3 rounded-[24px] border px-5 py-4",
+                  hasSuccessfulRequest
+                    ? "border-success-border bg-success-soft/50"
+                    : hasFailedRequest
+                      ? "border-amber-200 bg-amber-50/60"
+                      : "border-border bg-muted/40",
+                )}>
+                <ShieldCheck className={cn("size-4", hasSuccessfulRequest ? "text-success-text" : "text-muted-text")} />
+                <p className={cn("text-sm font-medium", hasSuccessfulRequest ? "text-success-text" : hasFailedRequest ? "text-amber-700" : "text-muted-text")}>
+                  {hasSuccessfulRequest
+                    ? "Latest desktop request completed successfully."
+                    : hasFailedRequest
+                      ? `Latest desktop request failed${latest.error ? `: ${latest.error}` : "."}`
+                      : "No pending desktop approvals."}
+                </p>
+              </section>
+            );
+          })()}
         />
 
         {/* ── Scheduled actions — fire into the queue above, never past it ── */}

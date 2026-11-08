@@ -8,7 +8,7 @@ class RootResponse(BaseModel):
 
 
 class HealthComponent(BaseModel):
-    status: Literal["ok", "degraded", "error"]
+    status: Literal["ok", "degraded", "error", "not_configured", "unavailable"]
     detail: str
 
 
@@ -20,4 +20,6 @@ class HealthResponse(BaseModel):
     gemini: HealthComponent
     memory: HealthComponent
     agents: HealthComponent
+    desktop_bridge: HealthComponent | None = None
+    approval_ledger: HealthComponent | None = None
 

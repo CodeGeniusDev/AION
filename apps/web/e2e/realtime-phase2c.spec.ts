@@ -49,9 +49,15 @@ test.describe("Phase 2C realtime transport", () => {
     await expect(pageB.getByText(approval.id, { exact: false })).toBeVisible({ timeout: 2_000 });
 
     const decision = await contextA.request.post(`${API}/api/approvals/${approval.id}/approve`);
-    expect([202, 502]).toContain(decision.status());
-    await expect(pageA.getByText(approval.id, { exact: false })).toHaveCount(0, { timeout: 2_000 });
-    await expect(pageB.getByText(approval.id, { exact: false })).toHaveCount(0, { timeout: 2_000 });
+    expect([202, 502, 503]).toContain(decision.status());
+    if (decision.status() === 503) {
+      // Truthful 2D behavior: an offline bridge cannot claim the row.
+      await expect(pageA.getByText(approval.id, { exact: false })).toBeVisible({ timeout: 2_000 });
+      await expect(pageB.getByText(approval.id, { exact: false })).toBeVisible({ timeout: 2_000 });
+    } else {
+      await expect(pageA.getByText(approval.id, { exact: false })).toHaveCount(0, { timeout: 2_000 });
+      await expect(pageB.getByText(approval.id, { exact: false })).toHaveCount(0, { timeout: 2_000 });
+    }
 
     await contextA.close();
     await contextB.close();

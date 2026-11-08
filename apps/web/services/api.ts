@@ -70,7 +70,20 @@ async function request<T>(
       signal: controller.signal,
       headers: { "Content-Type": "application/json", ...fetchInit.headers },
     });
-    if (!response.ok) throw new Error(`AION API returned ${response.status}`);
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const payload = (await response.clone().json()) as { detail?: unknown };
+        detail = typeof payload.detail === "string"
+          ? payload.detail
+          : typeof payload.detail === "object" && payload.detail !== null && "message" in payload.detail
+            ? String((payload.detail as { message: unknown }).message)
+            : "";
+      } catch {
+        // Preserve the stable status fallback for non-JSON errors.
+      }
+      throw new Error(detail || `AION API returned ${response.status}`);
+    }
     return (await response.json()) as T;
   } finally {
     window.clearTimeout(timer);

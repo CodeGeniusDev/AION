@@ -11,6 +11,8 @@ class RecentTask(BaseModel):
     created: str | None = None
     updated: str | None = None
     duration_ms: float | None = None
+    human_title: str | None = None
+    failure_reason: str | None = None
 
 
 class AgentActivity(BaseModel):
@@ -28,6 +30,8 @@ class AgentActivity(BaseModel):
     workload: int = Field(default=0, ge=0, le=100)
     last_run_at: str | None = None
     average_latency_ms: float | None = None
+    runs_last_24h: int = 0
+    declared_proficiency: dict[str, str | float] | None = None
 
 
 class TaskCounts(BaseModel):
@@ -60,6 +64,7 @@ class HealthComponentDetail(BaseModel):
     status: Literal["healthy", "degraded", "unavailable", "not_configured", "unknown"]
     detail: str
     latency_ms: float | None = None
+    score_impact: int = 0
 
 
 class SystemHealthDetail(BaseModel):

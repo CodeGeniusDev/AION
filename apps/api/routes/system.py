@@ -4,6 +4,7 @@ from agents.registry import registry
 from config import settings
 from models.system import HealthComponent, HealthResponse, RootResponse
 from routes.chat import workflow_runner
+from services.desktop_bridge_client import BridgeError, DesktopBridgeClient
 
 router = APIRouter(tags=["system"])
 
@@ -36,11 +37,27 @@ async def health() -> HealthResponse:
         detail=f"{agent_count} registered",
     )
 
+    if not settings.agent_secret:
+        desktop_bridge = HealthComponent(status="not_configured", detail="No bridge secret configured")
+    else:
+        try:
+            DesktopBridgeClient().health()
+            desktop_bridge = HealthComponent(status="ok", detail="Bridge health check passed")
+        except BridgeError:
+            desktop_bridge = HealthComponent(status="unavailable", detail="Configured bridge is offline")
+
+    try:
+        from memory.approval_store import get_default_approval_store
+        get_default_approval_store().list(tenant_id=settings.default_tenant_id, limit=1)
+        approval_ledger = HealthComponent(status="ok", detail="Ledger reachable")
+    except Exception:
+        approval_ledger = HealthComponent(status="error", detail="Ledger unavailable")
+
     # Overall: unhealthy if any component is error, degraded if any is degraded
-    components = [gemini, memory, agents]
+    components = [gemini, memory, agents, desktop_bridge, approval_ledger]
     if any(c.status == "error" for c in components):
         overall = "unhealthy"
-    elif any(c.status == "degraded" for c in components):
+    elif any(c.status in {"degraded", "unavailable", "not_configured"} for c in components):
         overall = "degraded"
     else:
         overall = "healthy"
@@ -53,5 +70,7 @@ async def health() -> HealthResponse:
         gemini=gemini,
         memory=memory,
         agents=agents,
+        desktop_bridge=desktop_bridge,
+        approval_ledger=approval_ledger,
     )
 

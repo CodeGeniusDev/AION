@@ -167,13 +167,13 @@ export function AgentsView() {
                         Confidence
                       </p>
                       <p className="mt-1 text-xs font-semibold">
-                        {agent.confidence}%
+                        {agent.measured_success_rate == null ? "Not measured" : `${Math.round(agent.measured_success_rate * 100)}% measured`}
                       </p>
                     </div>
                   </div>
                   <div className="mt-5">
                     <ProgressIndicator
-                      value={agent.confidence}
+                      value={agent.measured_success_rate == null ? 0 : Math.round(agent.measured_success_rate * 100)}
                       label="Confidence"
                     />
                   </div>
@@ -201,8 +201,16 @@ export function AgentsView() {
                           <dd className="font-medium">{agent.specialty}</dd>
                         </div>
                         <div className="flex items-center justify-between text-xs">
-                          <dt className="text-muted-text">Confidence</dt>
-                          <dd className="font-medium">{agent.confidence}%</dd>
+                          <dt className="text-muted-text">Measured success</dt>
+                          <dd className="font-medium">{agent.measured_success_rate == null ? "Not measured" : `${Math.round(agent.measured_success_rate * 100)}%`}</dd>
+                        </div>
+                        <div className="flex items-center justify-between text-xs">
+                          <dt className="text-muted-text">Declared proficiency</dt>
+                          <dd className="font-medium">{agent.declared_proficiency == null ? "—" : `${Math.round(agent.declared_proficiency * 100)}% declared`}</dd>
+                        </div>
+                        <div className="flex items-center justify-between text-xs">
+                          <dt className="text-muted-text">Runs</dt>
+                          <dd className="font-medium">{agent.successful_runs ?? 0}/{agent.total_runs ?? 0}</dd>
                         </div>
                       </dl>
                       <p className="mt-3 text-[11px] leading-5 text-muted-text">

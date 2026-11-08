@@ -22,6 +22,7 @@ from config import settings
 from models.approval import ApprovalExecuteResponse, ApprovalRecord, ApprovalsResponse, AuditResponse
 from models.auth import Role
 from services.approval_service import ApprovalError, get_approval_service
+from services.desktop_bridge_client import BridgeError
 
 router = APIRouter(tags=["approvals"])
 
@@ -74,11 +75,19 @@ async def approve_action(
     tenant_id = resolve_tenant_id(principal)
     actor_key_id = principal.key_id if principal is not None else None
     try:
+        # Probe before the atomic claim so an offline bridge leaves the row
+        # pending and safely retryable.
+        service.bridge().health()
         claimed = service.approve_and_claim(
             approval_id, tenant_id=tenant_id, actor_key_id=actor_key_id,
         )
     except ApprovalError as exc:
         raise _http(exc) from exc
+    except BridgeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"message": "Desktop bridge is offline; approval remains pending.", "retry_hint": "start the bridge"},
+        ) from exc
 
     def _dispatch() -> None:
         # Runs after the response is sent (or inline, see below). All

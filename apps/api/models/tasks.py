@@ -16,6 +16,8 @@ class Task(BaseModel):
     created: str
     output: ToolOutput | None = None
     updated: str | None = None
+    human_title: str | None = None
+    failure_reason: str | None = None
 
 
 class TasksResponse(BaseModel):

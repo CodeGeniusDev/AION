@@ -5,6 +5,8 @@ const statusColors: Record<string, string> = {
   ok: "bg-success-soft text-success-text",
   degraded: "bg-warning-soft text-warning-text",
   error: "bg-danger-soft text-danger-text",
+  unavailable: "bg-danger-soft text-danger-text",
+  not_configured: "bg-muted text-muted-text",
 };
 
 const statusLabels: Record<string, string> = {
@@ -39,6 +41,18 @@ export function SystemHealthCard({
       status: health?.agents.status ?? "ok",
       icon: CheckCircle2,
     },
+    ...(health?.desktop_bridge ? [{
+      label: "Desktop bridge",
+      value: health.desktop_bridge.detail,
+      status: health.desktop_bridge.status,
+      icon: RadioTower,
+    }] : []),
+    ...(health?.approval_ledger ? [{
+      label: "Approval ledger",
+      value: health.approval_ledger.detail,
+      status: health.approval_ledger.status,
+      icon: CheckCircle2,
+    }] : []),
   ];
 
   const overall = health?.status ?? "healthy";
@@ -54,7 +68,7 @@ export function SystemHealthCard({
             {health?.version ? `v${health.version}` : "All systems operational"}
           </p>
         </div>
-        <span
+          <span
           className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${statusColors[overall === "healthy" ? "ok" : overall === "degraded" ? "degraded" : "error"] ?? statusColors.ok}`}>
           {statusLabels[overall] ?? "Healthy"}
         </span>

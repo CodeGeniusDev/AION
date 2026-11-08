@@ -13,12 +13,19 @@ export interface RecentTask {
   status: TaskStatus;
   confidence: number;
   created?: string;
+  updated?: string;
+  human_title?: string | null;
+  failure_reason?: string | null;
 }
 
 export interface AgentActivity {
   name: string;
-  status: AgentState;
+  status: AgentState | "idle" | "failed";
   workload: number;
+  runs_last_24h?: number;
+  declared_proficiency?: { label: string; value: number };
+  total_runs?: number;
+  successful_runs?: number;
 }
 
 export interface DashboardData {
@@ -159,6 +166,11 @@ export interface AgentCardData {
   status: AgentState;
   confidence: number;
   specialty: string;
+  measured_success_rate?: number | null;
+  total_runs?: number;
+  successful_runs?: number;
+  runs_last_24h?: number;
+  declared_proficiency?: number | null;
 }
 
 export interface WorkflowData {
@@ -241,8 +253,9 @@ export interface ResearchResponse {
 // --- Health ---
 
 export interface HealthComponent {
-  status: "ok" | "degraded" | "error";
+  status: "ok" | "degraded" | "error" | "not_configured" | "unavailable";
   detail: string;
+  score_impact?: number;
 }
 
 export interface HealthData {
@@ -253,6 +266,8 @@ export interface HealthData {
   gemini: HealthComponent;
   memory: HealthComponent;
   agents: HealthComponent;
+  desktop_bridge?: HealthComponent;
+  approval_ledger?: HealthComponent;
 }
 
 // --- Conversations ---
