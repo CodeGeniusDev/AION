@@ -202,3 +202,12 @@ LIVE SSE EVENT IDS before=122 after=123
 LIVE SSE PAYLOADS {"type":"task.updated","id":"test-333d118cb462","status":"completed"}
 2 passed (17.9s)
 ```
+
+## 12. UI Phase 3A — audit and plan
+
+`docs/plans/ui-phase3.md` records the audit and implementation order for
+removing demo/fake data. This sub-step changes documentation only; no shared
+`apps/api` runtime files were modified. The first audit targets workflow
+startup seeds, the memory `count * 4` capacity presentation, the welcome-alert
+startup seed, disabled Research/Agent controls, and explicit future-integration
+placeholders. Implementation is paused at 3A pending approval.
