@@ -32,4 +32,28 @@ test.describe("Phase 2C realtime transport", () => {
     await contextA.close();
     await contextB.close();
   });
+
+  test("syncs a created approval and its decision across contexts", async ({ browser }) => {
+    const contextA = await browser.newContext();
+    const contextB = await browser.newContext();
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
+    await Promise.all([pageA.goto("/tasks"), pageB.goto("/tasks")]);
+    await expect(pageB.getByText("Live", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+
+    const created = await contextA.request.post(`${API}/api/_test/seed/approval`, {
+      data: { tool: "desktop_list_apps", parameters: {} },
+    });
+    expect(created.ok()).toBeTruthy();
+    const approval = await created.json();
+    await expect(pageB.getByText(approval.id, { exact: false })).toBeVisible({ timeout: 2_000 });
+
+    const decision = await contextA.request.post(`${API}/api/approvals/${approval.id}/approve`);
+    expect([202, 502]).toContain(decision.status());
+    await expect(pageA.getByText(approval.id, { exact: false })).toHaveCount(0, { timeout: 2_000 });
+    await expect(pageB.getByText(approval.id, { exact: false })).toHaveCount(0, { timeout: 2_000 });
+
+    await contextA.close();
+    await contextB.close();
+  });
 });

@@ -41,6 +41,7 @@ class TestTestModeGuard:
             ("/api/_test/reset", {}),
             ("/api/_test/seed/task", {"title": "x"}),
             ("/api/_test/seed/alert", {"title": "x"}),
+            ("/api/_test/seed/approval", {"tool": "desktop_list_apps"}),
             ("/api/_test/seed/conversation", {"user_message": "x"}),
             ("/api/_test/seed/profile", {"display_name": "A", "username": "a"}),
         ],

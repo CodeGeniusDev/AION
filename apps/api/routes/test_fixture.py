@@ -19,6 +19,7 @@ Design contract for the frontend suite:
 - ``POST /api/_test/reset`` — clears every row these helpers create.
 - ``POST /api/_test/seed/task`` — real ``Task`` row via ``task_service``.
 - ``POST /api/_test/seed/alert`` — real ``AlertItem`` via ``AlertStore``.
+- ``POST /api/_test/seed/approval`` — real pending approval ledger row.
 - ``POST /api/_test/seed/conversation`` — real conversation + messages.
 - ``POST /api/_test/seed/profile`` — real profile row (or ``null`` to clear).
 """
@@ -58,6 +59,13 @@ class SeedAlert(BaseModel):
     category: str = "system"
     tone: str = "info"
     link: str | None = None
+
+
+class SeedApproval(BaseModel):
+    tool: str = "desktop_list_apps"
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    title: str | None = None
+    task_id: str | None = None
 
 
 class SeedConversation(BaseModel):
@@ -162,6 +170,27 @@ async def seed_alert(payload: SeedAlert) -> dict[str, Any]:
         tone=payload.tone,
         link=payload.link,
     )
+
+
+@router.post("/seed/approval")
+async def seed_approval(payload: SeedApproval) -> dict[str, Any]:
+    """Create a real pending approval without executing desktop work."""
+    _require_test_mode()
+    from auth.dependency import resolve_tenant_id
+    from services.approval_service import ApprovalError, get_approval_service
+
+    try:
+        record = get_approval_service().request_execution(
+            tool=payload.tool,
+            parameters=payload.parameters,
+            tenant_id=resolve_tenant_id(None),
+            actor_key_id=None,
+            title=payload.title,
+            task_id=payload.task_id,
+        )
+    except ApprovalError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return record.model_dump(mode="json")
 
 
 @router.post("/seed/conversation")
