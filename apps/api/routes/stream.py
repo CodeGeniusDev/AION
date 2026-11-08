@@ -14,7 +14,7 @@ Design:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
 
 from auth.dependency import get_current_principal, resolve_tenant_id
@@ -29,6 +29,7 @@ async def event_stream(
     request: Request,
     principal: AuthenticatedPrincipal | None = Depends(get_current_principal),
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    last_event_id_query: str | None = Query(default=None, alias="last_event_id"),
 ):
     """Server-Sent Events stream of tenant-scoped business events.
 
@@ -39,9 +40,10 @@ async def event_stream(
     hub = get_hub()
 
     resume_id: int | None = None
-    if last_event_id is not None:
+    resume_value = last_event_id_query or last_event_id
+    if resume_value is not None:
         try:
-            resume_id = int(last_event_id)
+            resume_id = int(resume_value)
         except (ValueError, TypeError):
             resume_id = None
 

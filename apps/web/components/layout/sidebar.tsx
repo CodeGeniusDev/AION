@@ -14,6 +14,7 @@ import {
 import { getHealth } from "@/services/api";
 import { NAV_GROUPS } from "@/components/layout/nav";
 import { cn } from "@/utils/cn";
+import { useRealtimeStatus } from "@/components/layout/realtime-provider";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -29,6 +30,7 @@ export function Sidebar({
   onMobileClose,
 }: SidebarProps) {
   const pathname = usePathname();
+  const realtimeStatus = useRealtimeStatus();
   const [modelName, setModelName] = useState("");
   const [systemStatus, setSystemStatus] = useState<
     "healthy" | "degraded" | "unhealthy" | "unknown"
@@ -58,6 +60,18 @@ export function Sidebar({
       : systemStatus === "unknown"
         ? "bg-neutral-solid"
         : "bg-warning-solid";
+  const realtimeLabel =
+    realtimeStatus === "live"
+      ? "Live"
+      : realtimeStatus === "reconnecting"
+        ? "Reconnecting"
+        : "Offline";
+  const realtimeDot =
+    realtimeStatus === "live"
+      ? "bg-success-solid"
+      : realtimeStatus === "reconnecting"
+        ? "bg-warning-solid"
+        : "bg-neutral-solid";
 
   const renderContent = (isCollapsed: boolean) => (
     <>
@@ -189,12 +203,12 @@ export function Sidebar({
             "place-items-center rounded-2xl bg-surface py-3",
             isCollapsed ? "grid" : "hidden",
           )}
-          title={statusLabel}
+          title={`Realtime: ${realtimeLabel}`}
         >
           <span
             className={cn(
               "size-2.5 rounded-full shadow-[0_0_0_4px_rgba(53,185,120,0.12)]",
-              statusDot,
+              realtimeDot,
             )}
           />
         </div>
@@ -206,9 +220,14 @@ export function Sidebar({
           )}
         >
           <div className="flex items-center gap-2 text-xs font-semibold">
-            <span className={cn("size-2 rounded-full", statusDot)} />
-            {statusLabel}
+            <span className={cn("size-2 rounded-full", realtimeDot)} />
+            {realtimeLabel}
             <Server className="ml-auto size-3.5 text-primary" />
+          </div>
+          <div className="mt-2 text-[10px] text-muted-text">Realtime connection</div>
+          <div className="mt-3 flex items-center gap-2 text-[10px] text-muted-text">
+            <span className={cn("size-1.5 rounded-full", statusDot)} />
+            {statusLabel}
           </div>
           <div className="mt-3 flex items-center justify-between text-[10px]">
             <span className="text-muted-text">Current model</span>

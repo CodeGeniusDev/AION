@@ -3,6 +3,7 @@ import { SidebarStateProvider } from "@/components/layout/sidebar-state-provider
 import { PageSearchProvider } from "@/components/layout/page-search-provider";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { ProfileProvider } from "@/components/profile/profile-provider";
+import { RealtimeProvider } from "@/components/layout/realtime-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,7 +32,9 @@ export default function RootLayout({
         <ThemeProvider>
           <ProfileProvider>
             <SidebarStateProvider>
-              <PageSearchProvider>{children}</PageSearchProvider>
+              <RealtimeProvider>
+                <PageSearchProvider>{children}</PageSearchProvider>
+              </RealtimeProvider>
             </SidebarStateProvider>
           </ProfileProvider>
         </ThemeProvider>

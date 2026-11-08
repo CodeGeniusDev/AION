@@ -257,4 +257,18 @@
       transparent 180deg 360deg
     );
   }
+
+  @keyframes aion-data-update {
+    0% { background-color: transparent; }
+    35% { background-color: color-mix(in srgb, var(--soft-blue) 38%, transparent); }
+    100% { background-color: transparent; }
+  }
+
+  [data-realtime-updated="true"] {
+    animation: aion-data-update 900ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-realtime-updated="true"] { animation: none; }
+  }
 }
