@@ -14,6 +14,7 @@ import { SystemHealthCard } from "./system-health-card";
 import { RecentTaskRow } from "./recent-task-row";
 import { AgentActivityRow } from "./agent-activity-row";
 import { cn } from "@/utils/cn";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 type Filter = "all" | TaskStatus;
 
@@ -25,6 +26,7 @@ export function DashboardView() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [health, setHealth] = useState<HealthData | null>(null);
+  const { subscribe } = useRealtime();
 
   useEffect(() => {
     let mounted = true;
@@ -47,6 +49,13 @@ export function DashboardView() {
       mounted = false;
     };
   }, [loadAttempt]);
+
+  useEffect(() => {
+    const refresh = () => setLoadAttempt((attempt) => attempt + 1);
+    const unsubscribers = ["task.updated", "agent.status", "health.changed", "memory.written", "workflow.run.updated", "resync"]
+      .map((event) => subscribe(event as Parameters<typeof subscribe>[0], refresh));
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [subscribe]);
 
   const visibleTasks = useMemo(
     () =>

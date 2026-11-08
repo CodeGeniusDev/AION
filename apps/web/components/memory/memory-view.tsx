@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePageSearch } from "@/components/layout/page-search-provider";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { useRealtime } from "@/components/layout/realtime-provider";
 import { ProgressIndicator } from "@/components/ui/progress-indicator";
 import { SectionCard } from "@/components/ui/section-card";
 import { cn } from "@/utils/cn";
@@ -38,6 +39,7 @@ export function MemoryView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const { subscribe } = useRealtime();
 
   // Records panel
   const [records, setRecords] = useState<MemoryRecordOut[]>([]);
@@ -76,6 +78,12 @@ export function MemoryView() {
       mounted = false;
     };
   }, [loadAttempt]);
+
+  useEffect(() => {
+    const refresh = () => setLoadAttempt((attempt) => attempt + 1);
+    const unsubscribers = [subscribe("memory.written", refresh), subscribe("resync", refresh)];
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [subscribe]);
 
   const loadRecords = useCallback(async (query?: string) => {
     setRecordsLoading(true);

@@ -21,6 +21,7 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePageSearch } from "@/components/layout/page-search-provider";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 const icons = [Compass, BookOpenCheck, Brain, Database];
 const tones = [
@@ -38,6 +39,7 @@ export function AgentsView() {
   const [error, setError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
+  const { subscribe } = useRealtime();
 
   const visibleAgents = useMemo(
     () =>
@@ -73,6 +75,12 @@ export function AgentsView() {
       mounted = false;
     };
   }, [loadAttempt]);
+
+  useEffect(() => {
+    const refresh = () => setLoadAttempt((attempt) => attempt + 1);
+    const unsubscribers = [subscribe("agent.status", refresh), subscribe("resync", refresh)];
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [subscribe]);
 
   return (
     <>

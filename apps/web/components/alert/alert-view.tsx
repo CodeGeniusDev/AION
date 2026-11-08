@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { cn } from "@/utils/cn";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 type AlertFilter = "all" | "unread";
 
@@ -42,6 +43,7 @@ export function AlertView() {
   const [error, setError] = useState(false);
   const [filter, setFilter] = useState<AlertFilter>("all");
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const { subscribe } = useRealtime();
 
   const fetchAlerts = useCallback(() => {
     setLoading(true);
@@ -57,6 +59,15 @@ export function AlertView() {
   useEffect(() => {
     fetchAlerts();
   }, [fetchAlerts, loadAttempt]);
+
+  useEffect(() => {
+    const unsubscribers = [
+      subscribe("alert.created", fetchAlerts),
+      subscribe("alert.updated", fetchAlerts),
+      subscribe("resync", fetchAlerts),
+    ];
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [fetchAlerts, subscribe]);
 
   const unreadCount = alerts.filter((alert) => alert.unread).length;
   const visibleAlerts = useMemo(

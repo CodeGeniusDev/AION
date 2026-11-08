@@ -141,18 +141,40 @@ class AlertStore:
                 f"UPDATE alerts SET unread = 0 WHERE id IN ({placeholders})",
                 alert_ids,
             )
-            return cursor.rowcount
+            updated = cursor.rowcount
+        if updated:
+            self._publish_update("read", alert_ids)
+        return updated
 
     def mark_all_read(self) -> int:
         """Mark all alerts as read. Returns count of updated rows."""
         with self._cursor() as cursor:
             cursor.execute("UPDATE alerts SET unread = 0 WHERE unread = 1")
-            return cursor.rowcount
+            updated = cursor.rowcount
+        if updated:
+            self._publish_update("read_all", [])
+        return updated
 
     def delete(self, alert_id: str) -> bool:
         with self._cursor() as cursor:
             cursor.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
-            return cursor.rowcount > 0
+            deleted = cursor.rowcount > 0
+        if deleted:
+            self._publish_update("deleted", [alert_id])
+        return deleted
+
+    @staticmethod
+    def _publish_update(action: str, alert_ids: list[str]) -> None:
+        try:
+            from config import settings as _settings
+            from realtime.publishers import publish_alert_updated
+            publish_alert_updated(
+                _settings.default_tenant_id,
+                alert_id=alert_ids[0] if alert_ids else "all",
+                status=action,
+            )
+        except Exception:
+            pass
 
     def create_task_alert(self, *, task_id: str, message_preview: str, status: str) -> dict:
         """Auto-generate an alert from a chat task completion or failure."""

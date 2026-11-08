@@ -26,6 +26,7 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 /** Poll cadence for health/history/audit (ms). The ApprovalQueue owns its
  * own faster poll — decisions must feel live there. */
@@ -58,6 +59,7 @@ function formatTime(iso: string): string {
 export function DesktopView() {
   const searchParams = useSearchParams();
   const { matches } = usePageSearch();
+  const { subscribe } = useRealtime();
   // ── Bridge health ──
   const [health, setHealth] = useState<DesktopHealth | null>(null);
   const [healthState, setHealthState] = useState<SectionState>("loading");
@@ -146,6 +148,17 @@ export function DesktopView() {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [loadHealth, loadHistory, loadAudit]);
+
+  useEffect(() => {
+    const refresh = () => {
+      void loadHealth();
+      void loadHistory();
+      void loadAudit();
+    };
+    const unsubscribers = ["approval.created", "approval.updated", "bridge.status", "health.changed", "task.updated", "resync"]
+      .map((event) => subscribe(event as Parameters<typeof subscribe>[0], refresh));
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [loadHealth, loadHistory, loadAudit, subscribe]);
 
   const retryAll = () => {
     setHealthState("loading");

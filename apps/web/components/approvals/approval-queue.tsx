@@ -11,6 +11,7 @@ import type { ApprovalRecord } from "@/types";
 import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { cn } from "@/utils/cn";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 /** Poll cadence for the pending-approval queue (ms). */
 const POLL_INTERVAL_MS = 5_000;
@@ -44,6 +45,7 @@ function parameterSummary(parameters: Record<string, unknown>): string {
 }
 
 export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
+  const { state: realtimeState, subscribe } = useRealtime();
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
@@ -72,14 +74,20 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
       if (mounted && document.visibilityState === "visible") void refresh();
     };
     poll();
-    const timer = window.setInterval(poll, POLL_INTERVAL_MS);
+    const timer = realtimeState === "live" ? undefined : window.setInterval(poll, POLL_INTERVAL_MS);
+    const unsubscribers = [
+      subscribe("approval.created", poll),
+      subscribe("approval.updated", poll),
+      subscribe("resync", poll),
+    ];
     window.addEventListener("visibilitychange", poll);
     return () => {
       mounted = false;
-      window.clearInterval(timer);
+      if (timer) window.clearInterval(timer);
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
       window.removeEventListener("visibilitychange", poll);
     };
-  }, [refresh]);
+  }, [refresh, realtimeState, subscribe]);
 
   // 1 s cadence only for the expiry countdown labels.
   useEffect(() => {

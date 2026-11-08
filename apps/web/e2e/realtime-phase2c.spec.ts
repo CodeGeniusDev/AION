@@ -1,0 +1,35 @@
+import { test, expect } from "@playwright/test";
+
+const API = process.env.PLAYWRIGHT_API_ORIGIN ?? "http://127.0.0.1:3124";
+
+test.describe("Phase 2C realtime transport", () => {
+  test("delivers a task to a second context and recovers after SSE abort", async ({
+    browser,
+    request,
+  }) => {
+    const contextA = await browser.newContext();
+    const contextB = await browser.newContext();
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
+    await pageB.goto("/tasks");
+    await expect(pageB.getByText("Live", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+
+    const title = `Realtime task ${Date.now()}`;
+    const response = await request.post(`${API}/api/_test/seed/task`, {
+      data: { title, agent: "Planner Agent", status: "completed" },
+    });
+    expect(response.ok()).toBeTruthy();
+    await expect(pageB.getByText(title, { exact: true })).toBeVisible({ timeout: 2_000 });
+
+    await pageB.route("**/api/stream**", (route) => route.abort());
+    await pageB.reload();
+    await expect(pageB.getByText("Reconnecting", { exact: true }).first()).toBeVisible({ timeout: 3_000 });
+    await pageB.unroute("**/api/stream**");
+    await expect(pageB.getByText("Live", { exact: true }).first()).toBeVisible({ timeout: 5_000 });
+
+    await pageA.close();
+    await pageB.close();
+    await contextA.close();
+    await contextB.close();
+  });
+});

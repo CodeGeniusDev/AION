@@ -170,7 +170,18 @@ class SQLiteTaskStore(TaskStoreInterface):
                     now,
                 ),
             )
-        return self.get(task.id) or task
+        result = self.get(task.id) or task
+        try:
+            from realtime.publishers import publish_task_updated
+            from config import settings as _settings
+            publish_task_updated(
+                _settings.default_tenant_id,
+                task_id=result.id,
+                status=result.status,
+            )
+        except Exception:
+            pass
+        return result
 
     def get(self, task_id: str) -> Task | None:
         with self._cursor() as cursor:

@@ -19,6 +19,7 @@ import {
   markAllAlertsRead,
 } from "@/services/api";
 import type { AlertItem } from "@/types";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 const POLL_INTERVAL_MS = 15_000;
 
@@ -45,6 +46,7 @@ async function fetchSnapshot(): Promise<NotificationsSnapshot> {
 }
 
 export function useNotifications(): UseNotifications {
+  const { state: realtimeState, subscribe } = useRealtime();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -73,20 +75,28 @@ export function useNotifications(): UseNotifications {
 
   useEffect(() => {
     void refresh();
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, POLL_INTERVAL_MS);
+    const interval = realtimeState === "live"
+      ? undefined
+      : window.setInterval(() => {
+          if (document.visibilityState === "visible") void refresh();
+        }, POLL_INTERVAL_MS);
+    const unsubscribers = [
+      subscribe("alert.created", () => void refresh()),
+      subscribe("alert.updated", () => void refresh()),
+      subscribe("resync", () => void refresh()),
+    ];
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     return () => {
-      window.clearInterval(interval);
+      if (interval) window.clearInterval(interval);
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [refresh]);
+  }, [refresh, realtimeState, subscribe]);
 
   const markRead = useCallback(
     async (alert: AlertItem) => {

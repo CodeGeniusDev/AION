@@ -14,6 +14,7 @@ import { ApprovalQueue } from "@/components/approvals/approval-queue";
 import { RecentTaskRow } from "@/components/dashboard/recent-task-row";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/utils/cn";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 type Filter = "all" | TaskStatus;
 
@@ -26,6 +27,7 @@ export function TasksView() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
+  const { subscribe } = useRealtime();
 
   // Task detail state
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -53,6 +55,13 @@ export function TasksView() {
       mounted = false;
     };
   }, [loadAttempt]);
+
+  useEffect(() => {
+    const refresh = () => setLoadAttempt((attempt) => attempt + 1);
+    const unsubscribers = ["task.updated", "approval.created", "approval.updated", "resync"]
+      .map((event) => subscribe(event as Parameters<typeof subscribe>[0], refresh));
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [subscribe]);
 
   // Fetch task detail when a task is selected
   useEffect(() => {

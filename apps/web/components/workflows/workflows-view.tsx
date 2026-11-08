@@ -12,6 +12,7 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePageSearch } from "@/components/layout/page-search-provider";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useRealtime } from "@/components/layout/realtime-provider";
 
 // Only the model-safe agents the backend workflow whitelist accepts. A
 // workflow can never list a desktop/bridge tool — the API rejects those.
@@ -165,6 +166,7 @@ export function WorkflowsView() {
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<Record<string, WorkflowRunResult>>({});
   const [runError, setRunError] = useState<string | null>(null);
+  const { subscribe } = useRealtime();
 
   const visibleWorkflows = useMemo(
     () => workflows.filter((w) => matches(w.name, w.description ?? "")),
@@ -203,6 +205,12 @@ export function WorkflowsView() {
       mounted = false;
     };
   }, [loadAttempt]);
+
+  useEffect(() => {
+    const refresh = () => setLoadAttempt((attempt) => attempt + 1);
+    const unsubscribers = [subscribe("workflow.run.updated", refresh), subscribe("resync", refresh)];
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [subscribe]);
 
   const refresh = useCallback(() => {
     setCreating(false);
