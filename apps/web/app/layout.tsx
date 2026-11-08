@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 // Applies the stored theme before first paint to avoid a flash of the wrong
 // theme. Falls back to the system preference only when no user choice exists.
-const THEME_NO_FLASH_SCRIPT = `try{var s=localStorage.getItem("aion-theme");var t=s==="light"||s==="dark"?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme="light"}`;
+const THEME_NO_FLASH_SCRIPT = `try{var s=localStorage.getItem("aion-theme");var t=s==="light"||s==="dark"?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t}catch(e){document.documentElement.dataset.theme="light";document.documentElement.style.colorScheme="light"}`;
 
 export default function RootLayout({
   children,
