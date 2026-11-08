@@ -161,7 +161,7 @@ test.describe("Phase 2E live processes", () => {
     });
     expect(created.ok()).toBeTruthy();
     const approval = (await created.json()) as { id: string };
-    await expect(pageB.getByText(approval.id, { exact: false })).toBeVisible({ timeout: 2_000 });
+    await expect(pageB.getByText(approval.id, { exact: false }).first()).toBeVisible({ timeout: 2_000 });
     console.error(`LIVE TASK/APPROVAL task=${taskTitle} approval=${approval.id} visible_in_context_b=true`);
 
     const approved = await contextA.request.post(`${API}/api/approvals/${approval.id}/approve`);
