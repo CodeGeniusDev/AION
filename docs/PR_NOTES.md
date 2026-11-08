@@ -190,3 +190,15 @@ task id and status; no secret, token, or unredacted parameter data is emitted.
 
 The shared Gemini declaration contract is unchanged and still exactly:
 `calculator`, `text_analysis`, `current_datetime`.
+
+Final live evidence tail:
+
+```text
+LIVE TASK/APPROVAL task=Live task 1794141797840 approval=appr-e7bc277b visible_in_context_b=true
+LIVE HEALTH score_before=97 score_after=87 bridge=unavailable
+LIVE DB ROW after_503 {"id":"appr-0e948237","status":"pending_approval","error":null}
+LIVE BRIDGE restarted=true approval=appr-0e948237 status=completed
+LIVE SSE EVENT IDS before=122 after=123
+LIVE SSE PAYLOADS {"type":"task.updated","id":"test-333d118cb462","status":"completed"}
+2 passed (17.9s)
+```
