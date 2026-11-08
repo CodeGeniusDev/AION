@@ -131,14 +131,44 @@ for (const theme of ["dark", "light"] as const) {
       const name = route.replace(/\//g, "") || "home";
       test(`${route} — surfaces & contrast`, async ({ page }) => {
         await page.goto(route);
+        const expectedBodyBackground =
+          theme === "dark" ? "rgb(11, 15, 22)" : "rgb(207, 213, 223)";
         await expect
           .poll(
-            () => page.evaluate(() => document.documentElement.dataset.theme),
-            {
-              timeout: 10_000,
-            },
+            () =>
+              page.evaluate(
+                async ({ expectedTheme, expectedBackground }) => {
+                  // The no-flash script updates the attribute before React
+                  // hydrates. Wait for the browser to commit the matching
+                  // token values as well, otherwise the audit can sample a
+                  // transient mix of themes during navigation.
+                  await document.fonts.ready;
+                  await new Promise<void>((resolve) =>
+                    requestAnimationFrame(() =>
+                      requestAnimationFrame(() => resolve()),
+                    ),
+                  );
+                  const root = document.documentElement;
+                  const body = getComputedStyle(document.body);
+                  return {
+                    theme: root.dataset.theme,
+                    background: body.backgroundColor,
+                    colorScheme: root.style.colorScheme,
+                    settled:
+                      root.dataset.theme === expectedTheme &&
+                      body.backgroundColor === expectedBackground,
+                  };
+                },
+                { expectedTheme: theme, expectedBackground: expectedBodyBackground },
+              ),
+            { timeout: 10_000 },
           )
-          .toBe(theme);
+          .toMatchObject({
+            theme,
+            background: expectedBodyBackground,
+            colorScheme: theme,
+            settled: true,
+          });
         await page.screenshot({
           path: `test-results/screenshots/${theme}-${name}.png`,
           fullPage: false,
