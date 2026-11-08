@@ -16,6 +16,15 @@ const API_ORIGIN = `http://127.0.0.1:${API_PORT}`;
 // (memory, approvals, profile, workflows, schedules) lives here and is
 // discarded when the run ends. Nothing is written under apps/api/.data.
 const TEMP_ROOT = mkdtempSync(join(tmpdir(), "aion-e2e-"));
+const LIVE_E2E = process.env.AION_LIVE_E2E === "1";
+const LIVE_BRIDGE_PORT = Number(process.env.PLAYWRIGHT_BRIDGE_PORT ?? 3180);
+const LIVE_BRIDGE_SECRET = process.env.AION_LIVE_TEST_SECRET ?? "aion-live-e2e-secret";
+const LIVE_BRIDGE_ROOT = LIVE_E2E
+  // The desktop file tool reports paths relative to $HOME; keep the
+  // disposable workspace under home so a successful write is not turned
+  // into a post-write formatting error by that safety check.
+  ? mkdtempSync(join(process.env.HOME ?? tmpdir(), ".aion-live-bridge-"))
+  : "";
 
 const PY = "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3";
 
@@ -37,6 +46,14 @@ const apiEnv = {
   // silently and profile/bell assertions read stale local state.
   FRONTEND_ORIGIN: `http://localhost:${PORT}`,
   PORT: String(API_PORT),
+  ...(LIVE_E2E
+    ? {
+        AION_AGENT_SECRET: LIVE_BRIDGE_SECRET,
+        AION_AGENT_BRIDGE_URL: `http://127.0.0.1:${LIVE_BRIDGE_PORT}`,
+        // Live E2E assertions inspect terminal ledger state immediately.
+        AION_APPROVAL_DISPATCH_ASYNC: "0",
+      }
+    : {}),
 };
 
 // Phase 2A: expose the E2E-only API origin to spec files so any direct
@@ -47,6 +64,29 @@ const apiEnv = {
 // DB file, not the developer's real one.
 process.env.AION_API_URL = API_ORIGIN;
 process.env.PLAYWRIGHT_TEMP_ROOT = TEMP_ROOT;
+if (LIVE_E2E) process.env.PLAYWRIGHT_LIVE_WORKSPACE = LIVE_BRIDGE_ROOT;
+
+const webServers = [
+  {
+    command: `${PY} -m uvicorn main:app --host 127.0.0.1 --port ${API_PORT}`,
+    cwd: "../api",
+    url: `${API_ORIGIN}/health`,
+    timeout: 60_000,
+    reuseExistingServer: false,
+    env: apiEnv,
+  },
+  {
+    command: `/usr/local/bin/node ./node_modules/next/dist/bin/next dev --port ${PORT}`,
+    port: PORT,
+    timeout: 60_000,
+    reuseExistingServer: false,
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      NEXT_PUBLIC_API_URL: API_ORIGIN,
+    },
+  },
+];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -64,30 +104,7 @@ export default defineConfig({
   // Order matters: webServer starts the API first, then Next. Next waits
   // on the API to be reachable via the readiness check before its own
   // subprocess starts, so no first-request race.
-  webServer: [
-    {
-      command: `${PY} -m uvicorn main:app --host 127.0.0.1 --port ${API_PORT}`,
-      cwd: "../api",
-      url: `${API_ORIGIN}/health`,
-      timeout: 60_000,
-      reuseExistingServer: false,
-      env: apiEnv,
-    },
-    {
-      command: `/usr/local/bin/node ./node_modules/next/dist/bin/next dev --port ${PORT}`,
-      port: PORT,
-      timeout: 60_000,
-      // reuseExistingServer: false + a non-default port guarantees we
-      // never adopt a foreign dev server. Developers running the app
-      // normally on :3000 keep their stack up; E2E is fully isolated.
-      reuseExistingServer: false,
-      env: {
-        PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
-        NEXT_PUBLIC_API_URL: API_ORIGIN,
-      },
-    },
-  ],
+  webServer: webServers,
   projects: [
     {
       name: "chromium",

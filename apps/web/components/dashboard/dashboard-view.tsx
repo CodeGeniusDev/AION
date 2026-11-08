@@ -52,7 +52,7 @@ export function DashboardView() {
 
   useEffect(() => {
     const refresh = () => setLoadAttempt((attempt) => attempt + 1);
-    const unsubscribers = ["task.updated", "agent.status", "health.changed", "memory.written", "workflow.run.updated", "resync"]
+    const unsubscribers = ["task.updated", "agent.status", "health.changed", "bridge.status", "memory.written", "workflow.run.updated", "resync"]
       .map((event) => subscribe(event as Parameters<typeof subscribe>[0], refresh));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, [subscribe]);
