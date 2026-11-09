@@ -1,7 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect, gotoReady, reloadReady } from "./helpers";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 const API = process.env.PLAYWRIGHT_API_ORIGIN ?? "http://127.0.0.1:3124";
 const BRIDGE_PORT = Number(process.env.PLAYWRIGHT_BRIDGE_PORT ?? 3180);
@@ -141,7 +142,7 @@ test.describe("Phase 2E live processes", () => {
     const pageA = await contextA.newPage();
     const pageB = await contextB.newPage();
     const dashboard = await contextA.newPage();
-    await Promise.all([pageA.goto("/desktop"), pageB.goto("/desktop"), dashboard.goto("/dashboard")]);
+    await Promise.all([gotoReady(pageA, "/desktop"), gotoReady(pageB, "/desktop"), gotoReady(dashboard, "/dashboard")]);
     await expect(pageB.getByText("Live", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
     const taskTitle = `Live task ${Date.now()}`;
@@ -150,7 +151,7 @@ test.describe("Phase 2E live processes", () => {
     });
     expect(seededTask.ok()).toBeTruthy();
     const tasksB = await contextB.newPage();
-    await tasksB.goto("/tasks");
+    await gotoReady(tasksB, "/tasks");
     await expect(tasksB.getByText(taskTitle, { exact: true })).toBeVisible({ timeout: 2_000 });
 
     const workspace = process.env.PLAYWRIGHT_LIVE_WORKSPACE!;
@@ -212,7 +213,7 @@ test.describe("Phase 2E live processes", () => {
     console.error(`LIVE BRIDGE restarted=true approval=${pendingApproval.id} status=completed`);
 
     await pageB.route("**/api/stream**", (route) => route.abort());
-    await pageB.reload();
+    await reloadReady(pageB);
     await expect(pageB.getByText("Reconnecting", { exact: true }).first()).toBeVisible({ timeout: 3_000 });
     await pageB.unroute("**/api/stream**");
     await expect(pageB.getByText("Live", { exact: true }).first()).toBeVisible({ timeout: 5_000 });

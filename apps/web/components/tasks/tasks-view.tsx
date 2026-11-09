@@ -212,7 +212,7 @@ export function TasksView() {
                           Success
                         </p>
                       ) : (
-                        <p className="text-xs text-red-600 font-medium">
+                        <p className="text-xs text-danger-text font-medium">
                           Failed
                         </p>
                       )}
@@ -222,7 +222,7 @@ export function TasksView() {
                         </p>
                       )}
                       {taskDetail.output.error && (
-                        <p className="text-xs text-red-600">
+                        <p className="text-xs text-danger-text">
                           {taskDetail.output.error}
                         </p>
                       )}

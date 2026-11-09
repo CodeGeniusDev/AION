@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady } from "./helpers";
 
 // Phase 1D: header, dashboard greeting and the Profile page must all read
 // the SAME profile from GET /api/profile. Phase 2A: tests that need a
@@ -39,7 +39,7 @@ test.describe("Phase 1D: Profile single source of truth", () => {
     const body = await (await request.get(`${API}/api/profile`)).json();
     expect(body.configured).toBeTruthy();
 
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     const h1 = page.locator("header h1").first();
     const first = body.profile.display_name.trim().split(/\s+/)[0];
     await expect(h1).toHaveText(`Hello, ${first}`);
@@ -56,7 +56,7 @@ test.describe("Phase 1D: Profile single source of truth", () => {
     const body = await (await request.get(`${API}/api/profile`)).json();
     expect(body.configured).toBeFalsy();
 
-    await page.goto("/profile");
+    await gotoReady(page, "/profile");
     await expect(
       page.getByText(
         "Set up your identity — your name appears in the header and dashboard.",
@@ -83,7 +83,7 @@ test.describe("Phase 1D: Profile single source of truth", () => {
     expect(dashRes.ok()).toBeTruthy();
     const dashboard = await dashRes.json();
 
-    await page.goto("/profile");
+    await gotoReady(page, "/profile");
     const heading = page.getByRole("heading", {
       name: "Workspace statistics",
     });

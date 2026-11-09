@@ -122,13 +122,22 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
   const [sseReachable, setSseReachable] = useState<boolean | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const mountedRef = useRef(true);
+  // Monotonic counter bumped on every bridge.status SSE event. A health
+  // probe only supersedes SSE state that predates the request — a slow
+  // in-flight probe must never resurrect a stale "offline" over a newer
+  // "bridge is back" event.
+  const sseSeqRef = useRef(0);
 
   const loadHealth = useCallback(async () => {
+    const issuedSeq = sseSeqRef.current;
     try {
       const result = await getDesktopHealth();
       if (!mountedRef.current) return;
       setHealth(result);
-      setSseReachable(null); // authoritative probe supersedes SSE guess
+      // Authoritative probe supersedes SSE guesses — unless an SSE event
+      // arrived while this request was in flight, in which case the event
+      // is the fresher signal and stays in charge until the next probe.
+      if (sseSeqRef.current === issuedSeq) setSseReachable(null);
     } catch {
       // Health probe failure is not fatal: keep the last known state and
       // let the approval fetch error path speak for itself.
@@ -196,6 +205,7 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
     return subscribe("bridge.status", (event) => {
       const reachable = event.data?.reachable;
       if (typeof reachable !== "boolean") return;
+      sseSeqRef.current += 1;
       setSseReachable(reachable);
       if (reachable) {
         // Bridge is back: refresh the queue and clear stale offline
@@ -365,8 +375,8 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
                       className={cn(
                         "rounded-full px-3 py-1 text-[11px] font-semibold",
                         state === "approved"
-                          ? "bg-green-100 text-green-700"
-                          : "bg-red-100 text-red-700",
+                          ? "border-success-border bg-success-soft text-success-text"
+                          : "border-danger-border bg-danger-soft text-danger-text",
                       )}>
                       {state === "approved"
                         ? execMode === "dry_run"
@@ -414,7 +424,7 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
                 </div>
               </div>
               {state === "error" && decisionErrors[approval.id] && (
-                <p role="alert" className="mt-2 text-[11px] text-red-600">
+                <p role="alert" className="mt-2 text-[11px] text-danger-text">
                   {decisionErrorText(decisionErrors[approval.id])}
                 </p>
               )}

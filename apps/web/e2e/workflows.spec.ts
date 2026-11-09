@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady, reloadReady } from "./helpers";
 
 for (const theme of ["dark", "light"] as const) {
   test(`Workflows is real in ${theme} mode`, async ({ browser }) => {
@@ -11,17 +11,17 @@ for (const theme of ["dark", "light"] as const) {
     await pageB.addInitScript((value) => localStorage.setItem("aion-theme", value), theme);
     const api = "http://127.0.0.1:3124";
     await pageA.request.post(`${api}/api/_test/reset`);
-    await pageA.goto("/workflows");
+    await gotoReady(pageA, "/workflows");
     const existing = await (await pageA.request.get(`${api}/api/workflows`)).json() as { items: Array<{ id: string }> };
     for (const workflow of existing.items) {
       await pageA.request.delete(`${api}/api/workflows/${workflow.id}`);
     }
-    await pageA.reload();
+    await reloadReady(pageA);
     await expect(pageA.getByText("No workflows yet")).toBeVisible();
 
     await pageA.getByRole("button", { name: "Use template" }).first().click();
     await expect(pageA.getByRole("heading", { name: "Research brief", exact: true })).toBeVisible();
-    await pageB.goto("/workflows");
+    await gotoReady(pageB, "/workflows");
     await expect(pageB.getByRole("heading", { name: "Research brief", exact: true })).toBeVisible();
 
     const runButton = pageA.getByRole("button", { name: /Run Research brief/i });

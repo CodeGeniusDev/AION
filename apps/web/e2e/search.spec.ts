@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady } from "./helpers";
 
 // Phase 1E: global search. Phase 2A: tests that need real entities seed
 // them through the AION_TEST_MODE fixture endpoints instead of skipping
@@ -20,7 +20,7 @@ async function resetState(request: import("@playwright/test").APIRequestContext)
 
 test.describe("Phase 1E: Global search", () => {
   test("⌘K and / focus the search field from any page", async ({ page }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
 
     await page.keyboard.press("Control+k");
     const input = page.getByRole("combobox", { name: "Search AION" });
@@ -60,7 +60,7 @@ test.describe("Phase 1E: Global search", () => {
     expect(rows.length, `Seeded task ${seeded.id} should be searchable`).toBeGreaterThan(0);
     const target = rows.find((r) => r.title.includes(term)) ?? rows[0];
 
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.keyboard.press("Control+k");
     const input = page.getByRole("combobox", { name: "Search AION" });
     await input.fill(term);
@@ -90,7 +90,7 @@ test.describe("Phase 1E: Global search", () => {
   test("quick action New workflow opens the real create form", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.keyboard.press("Control+k");
     const input = page.getByRole("combobox", { name: "Search AION" });
     await input.fill("New workflow");
@@ -107,7 +107,7 @@ test.describe("Phase 1E: Global search", () => {
   test("recent searches are persisted locally and clearable", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.keyboard.press("Control+k");
     const input = page.getByRole("combobox", { name: "Search AION" });
     await input.fill("settings");
@@ -117,7 +117,7 @@ test.describe("Phase 1E: Global search", () => {
       .click();
     await expect(page).toHaveURL(/\/settings/);
 
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.keyboard.press("Control+k");
     const chip = page.getByRole("button", { name: "settings", exact: true });
     await expect(chip).toBeVisible();
@@ -141,7 +141,7 @@ test.describe("Phase 1E: Global search", () => {
     ).json();
     const firstTitle = seeded.title as string;
 
-    await page.goto("/tasks");
+    await gotoReady(page, "/tasks");
     await expect(page.getByText(firstTitle).first()).toBeVisible();
 
     await page.keyboard.press("Control+k");
@@ -178,7 +178,7 @@ test.describe("Phase 1E: Global search", () => {
     expect(messages.length, "Fixture must produce at least one message").toBeGreaterThan(0);
     const text: string = messages[0].content;
 
-    await page.goto(`/chat?c=${convoId}`);
+    await gotoReady(page, `/chat?c=${convoId}`);
     await expect(
       page.getByText(text.slice(0, 40), { exact: false }).first(),
     ).toBeVisible({ timeout: 10_000 });
@@ -186,7 +186,7 @@ test.describe("Phase 1E: Global search", () => {
 
   test("mobile overlay makes search reachable below sm", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.getByRole("button", { name: "Open search" }).click();
     const input = page.getByRole("combobox", { name: "Search AION" });
     await expect(input).toBeFocused();

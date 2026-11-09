@@ -342,13 +342,13 @@ export function DesktopView() {
                           "mt-2 line-clamp-2 text-xs",
                           item.status === "completed"
                             ? "text-success-text"
-                            : "text-red-600",
+                            : "text-danger-text",
                         )}>
                         {outputs[item.task_id]}
                       </p>
                     )}
                     {item.error && item.status !== "completed" && (
-                      <p className="mt-2 text-xs text-red-600">{item.error}</p>
+                      <p className="mt-2 text-xs text-danger-text">{item.error}</p>
                     )}
                   </li>
                 ))}

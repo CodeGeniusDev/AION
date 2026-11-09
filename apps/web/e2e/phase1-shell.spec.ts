@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady, reloadReady } from "./helpers";
 
 // Phase 1 verification: global shell, header controls, universal search, dark mode, profile page.
 
@@ -6,7 +6,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("profile page renders with all required sections and live data", async ({
     page,
   }) => {
-    await page.goto("/profile");
+    await gotoReady(page, "/profile");
     await expect(
       page.getByRole("heading", { name: "Profile", level: 1 }),
     ).toBeVisible();
@@ -35,7 +35,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("profile page handles validation and editing workflow", async ({
     page,
   }) => {
-    await page.goto("/profile");
+    await gotoReady(page, "/profile");
     const nameInput = page.getByLabel("Display name");
     await expect(nameInput).toBeVisible();
 
@@ -78,7 +78,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("theme toggle switches between light and dark across the application and persists on reload", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     const html = page.locator("html");
     await expect(html).toHaveAttribute("data-theme", /light|dark/);
 
@@ -92,7 +92,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
     await expect(html).toHaveAttribute("data-theme", newTheme);
 
     // Refresh and confirm persistence
-    await page.reload();
+    await reloadReady(page);
     await expect(html).toHaveAttribute("data-theme", newTheme);
 
     // Toggle back
@@ -103,7 +103,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("universal search opens with ⌘K, searches across categories, supports keyboard nav, and closes on Escape", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.keyboard.press("Control+k");
 
     const searchInput = page.getByRole("combobox", { name: "Search AION" });
@@ -132,7 +132,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("search result navigates accurately to destination page", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.keyboard.press("Control+k");
     const searchInput = page.getByRole("combobox", { name: "Search AION" });
     await searchInput.fill("settings");
@@ -146,7 +146,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("notifications popover opens, displays real state, and handles mark as read", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     const notifBtn = page.getByRole("button", { name: /^Notifications/ });
     await expect(notifBtn).toBeVisible();
     await notifBtn.click();
@@ -161,7 +161,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("settings shortcut navigates directly to settings page", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     const settingsBtn = page.getByRole("link", { name: "Settings" }).first();
     await expect(settingsBtn).toBeVisible();
     await settingsBtn.click();
@@ -171,7 +171,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   test("profile menu provides working links to profile, settings, shortcuts dialog, and theme switcher", async ({
     page,
   }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await page.getByRole("button", { name: "Open user menu" }).click();
     const menu = page.getByRole("dialog", { name: "Account menu" });
     await expect(menu).toBeVisible();
@@ -200,7 +200,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
 
   test("mobile responsive drawer operates cleanly", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
 
     const menuBtn = page.getByRole("button", { name: "Open navigation" });
     await expect(menuBtn).toBeVisible();
@@ -216,7 +216,7 @@ test.describe("Phase 1: Global Shell & Header Controls", () => {
   });
 
   test("strict no-demo-data enforcement", async ({ page }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     // Ensure no hardcoded dummy metrics or fake statistics
     await expect(page.locator("body")).not.toContainText("68%");
     await expect(page.locator("body")).not.toContainText("System usage");

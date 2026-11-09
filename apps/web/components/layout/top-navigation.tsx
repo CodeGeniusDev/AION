@@ -17,7 +17,7 @@ interface TopNavigationProps {
 const THEME_LABEL = { light: "Light", dark: "Dark", system: "System" } as const;
 
 export function TopNavigation({ onMenuOpen }: TopNavigationProps) {
-  const { theme, resolvedTheme, toggleTheme } = useTheme();
+  const { theme, resolvedTheme } = useTheme();
   const pathname = usePathname();
   const ThemeIcon =
     theme === "system" ? Monitor : resolvedTheme === "dark" ? Moon : Sun;
@@ -36,7 +36,7 @@ export function TopNavigation({ onMenuOpen }: TopNavigationProps) {
         <Tooltip content={`Theme: ${THEME_LABEL[theme]} — click to toggle`}>
           <button
             type="button"
-            onClick={toggleTheme}
+            data-theme-toggle
             aria-pressed={resolvedTheme === "dark"}
             aria-label="Toggle theme"
             className="grid size-10 place-items-center rounded-full border bg-surface text-navy shadow-[0_2px_10px_rgba(25,36,56,0.035)] hover:bg-muted sm:size-11">

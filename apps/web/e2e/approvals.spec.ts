@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, gotoReady } from "./helpers";
+import type { APIRequestContext } from "@playwright/test";
 
 const API = process.env.PLAYWRIGHT_API_ORIGIN ?? "http://127.0.0.1:3124";
 
@@ -27,7 +28,7 @@ test.describe("Phase 3A pending-approval card UX", () => {
       tool: "file_read",
       parameters: { path: "notes.txt" },
     });
-    await page.goto("/desktop");
+    await gotoReady(page, "/desktop");
 
     const card = approvalCard(page, approval.id);
     await expect(card).toBeVisible({ timeout: 10_000 });
@@ -92,7 +93,7 @@ test.describe("Phase 3A pending-approval card UX", () => {
         }),
       }),
     );
-    await page.goto("/desktop");
+    await gotoReady(page, "/desktop");
 
     const card = approvalCard(page, approval.id);
     await expect(card).toBeVisible({ timeout: 10_000 });
@@ -123,7 +124,28 @@ test.describe("Phase 3A pending-approval card UX", () => {
       tool: "desktop_list_apps",
       parameters: {},
     });
-    await page.goto("/desktop");
+
+    // Route /api/desktop/health for the WHOLE test so no real probe ever
+    // reaches the backend: every real probe publishes a bridge.status SSE
+    // event, and a stray "offline" event landing after the fixture's
+    // "online" event would flip the chip back — the flake this prevents.
+    // The approve POST below still hits the REAL backend, whose own
+    // bridge probe fails — the truthful 503 path.
+    let bridgeUp = false;
+    await page.route("**/api/desktop/health", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          reachable: bridgeUp,
+          status: bridgeUp ? "healthy" : null,
+          configured: true,
+          social: null,
+        }),
+      }),
+    );
+
+    await gotoReady(page, "/desktop");
     await expect(page.getByText("Live", { exact: true }).first()).toBeVisible({
       timeout: 10_000,
     });
@@ -132,25 +154,9 @@ test.describe("Phase 3A pending-approval card UX", () => {
     await expect(card.getByText("Bridge offline")).toBeVisible({ timeout: 5_000 });
     await expect(card.getByRole("button", { name: "Approve" })).toBeDisabled();
 
-    // From here on, health probes agree with the SSE signal so the
-    // "bridge is back" state is stable: every /api/desktop/health call
-    // (ours, the Desktop tab's, and the SSE echo it would publish) is
-    // answered locally. The approve POST below still hits the REAL
-    // backend, whose own bridge probe fails — the truthful 503 path.
-    await page.route("**/api/desktop/health", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          reachable: true,
-          status: "healthy",
-          configured: true,
-          social: null,
-        }),
-      }),
-    );
-
-    // Test-mode fixture emits a real bridge.status SSE event.
+    // Bridge answers again: health probes now report reachable and the
+    // test-mode fixture emits a real bridge.status SSE event.
+    bridgeUp = true;
     const published = await request.post(`${API}/api/_test/bridge-status`, {
       data: { reachable: true, status: "healthy" },
     });
@@ -186,7 +192,7 @@ test.describe("Phase 3A pending-approval card UX", () => {
       tool: "social_post",
       parameters: { platform: "facebook", content: "Hello AION" },
     });
-    await page.goto("/desktop");
+    await gotoReady(page, "/desktop");
 
     const card = approvalCard(page, approval.id);
     await expect(card).toBeVisible({ timeout: 10_000 });
@@ -201,7 +207,7 @@ test.describe("Phase 3A pending-approval card UX", () => {
     page,
     request,
   }) => {
-    await page.goto("/desktop");
+    await gotoReady(page, "/desktop");
     // With SSE live there is no interval poll, so the expired row is not
     // swept away mid-assertion — the countdown drives the Expired state.
     await expect(page.getByText("Live", { exact: true }).first()).toBeVisible({

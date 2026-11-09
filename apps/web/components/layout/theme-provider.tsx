@@ -82,6 +82,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setThemeState(stored);
     setResolvedTheme(resolved);
     applyToDom(resolved);
+    // Root provider mounted: React handlers are live. This is the app's real
+    // readiness signal — E2E and integrations wait on it instead of racing
+    // hydration with arbitrary delays.
+    document.documentElement.dataset.hydrated = "true";
   }, []);
 
   // When following the system, react to live OS theme changes.
@@ -120,6 +124,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         ? "dark"
         : "light";
     setTheme(current === "dark" ? "light" : "dark");
+  }, [setTheme]);
+
+  // The theme toggle button is handled by a delegated listener in the
+  // no-flash script so it works before hydration; it announces the change
+  // here so React state (icon, aria-pressed) stays in sync.
+  useEffect(() => {
+    const onThemeChanged = (event: Event) => {
+      const next = (event as CustomEvent<string>).detail;
+      if (next === "light" || next === "dark") setTheme(next);
+    };
+    document.addEventListener("aion:theme-changed", onThemeChanged);
+    return () =>
+      document.removeEventListener("aion:theme-changed", onThemeChanged);
   }, [setTheme]);
 
   const value = useMemo<ThemeContextValue>(

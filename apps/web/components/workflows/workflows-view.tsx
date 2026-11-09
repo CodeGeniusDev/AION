@@ -116,7 +116,7 @@ function WorkflowForm({
           })}
         </div>
       </div>
-      {error ? <p className="mt-3 text-xs text-red-600">{error}</p> : null}
+      {error ? <p className="mt-3 text-xs text-danger-text">{error}</p> : null}
       <div className="mt-5 flex items-center gap-2">
         <Button size="sm" onClick={submit} disabled={submitting}>
           {submitting ? (
@@ -138,7 +138,7 @@ function WorkflowForm({
 
 function RunPanel({ result }: { result: WorkflowRunResult }) {
   const tone =
-    result.status === "completed" ? "text-success-text" : "text-red-600";
+    result.status === "completed" ? "text-success-text" : "text-danger-text";
   return (
     <div className="mt-4 rounded-[18px] bg-muted p-4 text-xs leading-5">
       <div className="flex items-center justify-between">
@@ -411,7 +411,7 @@ export function WorkflowsView() {
                         className="w-full rounded-[16px] border px-3 py-2 text-sm"
                       />
                       {runError ? (
-                        <p className="mt-2 text-xs text-red-600">{runError}</p>
+                        <p className="mt-2 text-xs text-danger-text">{runError}</p>
                       ) : null}
                       <div className="mt-2 flex items-center gap-2">
                         <Button
@@ -440,7 +440,7 @@ export function WorkflowsView() {
                     <button type="button" className="ml-auto mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Edit ${workflow.name}`} onClick={() => { setEditing(workflow); setCreating(true); }}><Pencil className="size-3.5" /></button>
                     <button type="button" className="mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Show history for ${workflow.name}`} onClick={() => void showHistory(workflowId)}><History className="size-3.5" /></button>
                     <button type="button" className="mr-2 rounded-full border p-2 hover:bg-muted" aria-label={`Duplicate ${workflow.name}`} onClick={() => void duplicateWorkflow(workflowId).then(refresh).catch((err) => setRunError(err instanceof Error ? err.message : "Could not duplicate workflow."))}><Copy className="size-3.5" /></button>
-                    <button type="button" className="mr-2 rounded-full border p-2 text-red-600 hover:bg-red-50" aria-label={`Delete ${workflow.name}`} onClick={() => void removeWorkflow(workflowId)}><Trash2 className="size-3.5" /></button>
+                    <button type="button" className="mr-2 rounded-full border p-2 text-danger-text hover:bg-red-50" aria-label={`Delete ${workflow.name}`} onClick={() => void removeWorkflow(workflowId)}><Trash2 className="size-3.5" /></button>
                     <Tooltip
                       content={
                         workflow.id ? "Run this workflow" : "Unavailable"

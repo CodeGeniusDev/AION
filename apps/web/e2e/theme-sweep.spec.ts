@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady } from "./helpers";
 
 // UI Phase 1B — whole-app theme sweep. For every route we assert, in DARK mode,
 // that no large surface paints a near-white background (relative luminance
@@ -130,7 +130,7 @@ for (const theme of ["dark", "light"] as const) {
     for (const route of ROUTES) {
       const name = route.replace(/\//g, "") || "home";
       test(`${route} — surfaces & contrast`, async ({ page }) => {
-        await page.goto(route);
+        await gotoReady(page, route);
         const expectedBodyBackground =
           theme === "dark" ? "rgb(11, 15, 22)" : "rgb(207, 213, 223)";
         await expect

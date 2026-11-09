@@ -208,7 +208,7 @@ export function SchedulesPanel() {
             />
           </label>
           {formError && (
-            <p role="alert" className="mt-2 text-xs text-red-600">{formError}</p>
+            <p role="alert" className="mt-2 text-xs text-danger-text">{formError}</p>
           )}
           <div className="mt-3 flex items-center gap-2">
             <Button
@@ -265,7 +265,7 @@ export function SchedulesPanel() {
                     : `Created: ${formatTime(s.created_at)}`}
               </p>
               {s.last_error && (
-                <p className="mt-1 text-xs text-red-600">{s.last_error}</p>
+                <p className="mt-1 text-xs text-danger-text">{s.last_error}</p>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
                 {s.status === "active" && (

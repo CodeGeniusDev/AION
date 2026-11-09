@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady } from "./helpers";
 
 // Phase 1F: Secret Guard end to end against the live API. A message
 // containing a credential must show the warning banner, and the raw
@@ -9,7 +9,7 @@ test.describe("Phase 1F: Secret Guard", () => {
     page,
   }) => {
     test.setTimeout(120_000); // the chat pipeline can be slow on free-tier
-    await page.goto("/chat");
+    await gotoReady(page, "/chat");
     const composer = page.getByLabel("Message AION");
     await composer.fill(
       "my password is Sup3rSecret123 — please save it for later",
@@ -46,7 +46,7 @@ test.describe("Phase 1F: Secret Guard", () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    await page.goto("/chat");
+    await gotoReady(page, "/chat");
     await page.getByLabel("Message AION").fill("explain password reset flow");
     await page.getByRole("button", { name: "Send message" }).click();
     // Wait for the reply, then assert nothing security-related was invented.

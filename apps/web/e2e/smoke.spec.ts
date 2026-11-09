@@ -1,29 +1,29 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, gotoReady } from "./helpers";
 
 test.describe("App smoke tests", () => {
   test("homepage loads and redirects to dashboard", async ({ page }) => {
-    await page.goto("/");
+    await gotoReady(page, "/");
     // App should load without crashing
     await expect(page).toHaveTitle(/.+/);
   });
 
   test("dashboard page renders", async ({ page }) => {
-    await page.goto("/dashboard");
+    await gotoReady(page, "/dashboard");
     await expect(page.locator("body")).toBeVisible();
   });
 
   test("chat page renders", async ({ page }) => {
-    await page.goto("/chat");
+    await gotoReady(page, "/chat");
     await expect(page.locator("body")).toBeVisible();
   });
 
   test("settings page renders", async ({ page }) => {
-    await page.goto("/settings");
+    await gotoReady(page, "/settings");
     await expect(page.locator("body")).toBeVisible();
   });
 
   test("desktop page renders with approval-gated sections", async ({ page }) => {
-    await page.goto("/desktop");
+    await gotoReady(page, "/desktop");
     await expect(
       page.getByRole("heading", { name: "Desktop", level: 1 }),
     ).toBeVisible();
