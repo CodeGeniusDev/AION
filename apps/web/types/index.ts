@@ -420,6 +420,12 @@ export interface ApprovalsResponse {
 export interface DesktopHealth {
   reachable: boolean;
   status: string | null;
+  /** Phase 3A: false when the backend has no AION_AGENT_SECRET —
+   * "not configured" is distinct from "configured but offline". */
+  configured?: boolean;
+  /** Phase 3A: bridge-reported dry-run/live modes, e.g.
+   * { live_enabled: false, platforms: { facebook: "dry_run" } }. */
+  social?: { live_enabled?: boolean; platforms?: Record<string, string> } | null;
 }
 
 /** 202 envelope from POST /api/desktop/execute and .../approve. */
@@ -429,6 +435,9 @@ export interface ApprovalExecuteResponse {
   status: ApprovalStatus;
   expires_at: string;
   requires: string;
+  /** Phase 3A: "dry_run" | "live" for social_post (from the bridge's own
+   * config/vault report); absent for tools with no dry-run mode. */
+  execution_mode?: string | null;
 }
 
 export interface AuditEvent {

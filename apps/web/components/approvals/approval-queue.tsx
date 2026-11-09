@@ -1,34 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Check, ShieldAlert, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Copy, ShieldAlert, WifiOff, X } from "lucide-react";
 import {
   approveAction,
+  getDesktopHealth,
   getPendingApprovals,
   rejectAction,
 } from "@/services/api";
-import type { ApprovalRecord } from "@/types";
+import type { ApprovalRecord, DesktopHealth } from "@/types";
+import {
+  approvalActionLabel,
+  bridgeMode,
+  decisionErrorText,
+  formatRemaining,
+  remainingSeconds,
+  socialExecutionMode,
+  type BridgeMode,
+} from "@/lib/approval-ui";
+import { DESKTOP_BRIDGE_START_CMD } from "@/lib/desktop";
 import { Button } from "@/components/ui/button";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/utils/cn";
 import { useRealtime } from "@/components/layout/realtime-provider";
 
 /** Poll cadence for the pending-approval queue (ms). */
 const POLL_INTERVAL_MS = 5_000;
+/** Slower cadence for the bridge health probe — each probe also emits a
+ * bridge.status SSE event server-side, so it stays modest. */
+const HEALTH_POLL_MS = 10_000;
 
 /** Per-approval in-flight decision state: idle → pending → done/error. */
 type DecisionState = "idle" | "pending" | "approved" | "rejected" | "error";
-
-function remainingSeconds(expiresAt: string): number {
-  const ms = new Date(expiresAt).getTime() - Date.now();
-  return Math.max(0, Math.ceil(ms / 1000));
-}
-
-function formatRemaining(seconds: number): string {
-  if (seconds <= 0) return "expired";
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
 
 /** Compact, sanitized parameter preview. The API only ever returns
  * redacted values for secret-like keys and file content — this renders
@@ -44,6 +48,64 @@ function parameterSummary(parameters: Record<string, unknown>): string {
     .join(" · ");
 }
 
+const BRIDGE_REASON: Record<Exclude<BridgeMode, "online" | "unknown">, string> = {
+  offline: "The desktop bridge is offline. Start it, then approve — nothing runs until it is reachable.",
+  not_configured:
+    "The desktop bridge is not configured on this server (AION_AGENT_SECRET is missing), so approvals cannot dispatch.",
+};
+
+function BridgeChip({ mode }: { mode: BridgeMode }) {
+  if (mode === "online" || mode === "unknown") return null;
+  const offline = mode === "offline";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+        offline
+          ? "bg-amber-100 text-amber-700"
+          : "bg-muted text-muted-text",
+      )}>
+      <WifiOff className="size-3" />
+      {offline ? "Bridge offline" : "Bridge not configured"}
+    </span>
+  );
+}
+
+function StartBridgeDisclosure() {
+  const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(DESKTOP_BRIDGE_START_CMD);
+      setCopied("done");
+    } catch {
+      // Clipboard can be denied (permissions, non-secure context) —
+      // surface that honestly instead of pretending it copied.
+      setCopied("failed");
+    }
+  };
+  return (
+    <details className="mt-3 rounded-[14px] border bg-surface/60 px-4 py-3 text-xs">
+      <summary className="cursor-pointer font-semibold text-muted-text">
+        How to start the bridge
+      </summary>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <code className="break-all rounded bg-muted px-2 py-1 font-mono text-[11px]">
+          {DESKTOP_BRIDGE_START_CMD}
+        </code>
+        <Button size="sm" variant="outline" onClick={() => void copy()}>
+          <Copy className="mr-1.5 size-3.5" />
+          {copied === "done" ? "Copied" : "Copy"}
+        </Button>
+        {copied === "failed" && (
+          <span className="text-[11px] text-amber-700">
+            Copy failed — select the command and copy it manually.
+          </span>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
   const { state: realtimeState, subscribe } = useRealtime();
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
@@ -53,7 +115,25 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
   const [decisionErrors, setDecisionErrors] = useState<Record<string, string>>(
     {},
   );
+  const [modes, setModes] = useState<Record<string, string>>({});
+  const [health, setHealth] = useState<DesktopHealth | null>(null);
+  // Fresher-than-health reachability from bridge.status SSE events.
+  // Cleared whenever a real health probe lands (health is authoritative).
+  const [sseReachable, setSseReachable] = useState<boolean | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const mountedRef = useRef(true);
+
+  const loadHealth = useCallback(async () => {
+    try {
+      const result = await getDesktopHealth();
+      if (!mountedRef.current) return;
+      setHealth(result);
+      setSseReachable(null); // authoritative probe supersedes SSE guess
+    } catch {
+      // Health probe failure is not fatal: keep the last known state and
+      // let the approval fetch error path speak for itself.
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -67,12 +147,15 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
     }
   }, []);
 
-  // Poll while the tab is visible; pause when hidden (no background churn).
+  // Initial health probe + poll while the tab is visible; pause when
+  // hidden (no background churn).
   useEffect(() => {
+    mountedRef.current = true;
     let mounted = true;
     const poll = () => {
       if (mounted && document.visibilityState === "visible") void refresh();
     };
+    void loadHealth();
     poll();
     const timer = realtimeState === "live" ? undefined : window.setInterval(poll, POLL_INTERVAL_MS);
     const unsubscribers = [
@@ -83,11 +166,51 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
     window.addEventListener("visibilitychange", poll);
     return () => {
       mounted = false;
+      mountedRef.current = false;
       if (timer) window.clearInterval(timer);
       unsubscribers.forEach((unsubscribe) => unsubscribe());
       window.removeEventListener("visibilitychange", poll);
     };
-  }, [refresh, realtimeState, subscribe]);
+  }, [refresh, loadHealth, realtimeState, subscribe]);
+
+  // Bridge health has its own slower cadence, independent of the SSE
+  // connection state: it is the authoritative probe that reconciles any
+  // fresher bridge.status event and refreshes the social dry-run/live
+  // report. Runs while the tab is visible.
+  useEffect(() => {
+    const poll = () => {
+      if (document.visibilityState === "visible") void loadHealth();
+    };
+    const timer = window.setInterval(poll, HEALTH_POLL_MS);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [loadHealth]);
+
+  // Live bridge transitions: the chip and Approve state update the
+  // moment the backend reports the bridge up or down — no reload. The
+  // next health probe (≤ HEALTH_POLL_MS) confirms or corrects this.
+  useEffect(() => {
+    return subscribe("bridge.status", (event) => {
+      const reachable = event.data?.reachable;
+      if (typeof reachable !== "boolean") return;
+      setSseReachable(reachable);
+      if (reachable) {
+        // Bridge is back: refresh the queue and clear stale offline
+        // errors without stealing focus.
+        void refresh();
+        setDecisionErrors((current) => {
+          const next = { ...current };
+          for (const [id, text] of Object.entries(next)) {
+            if (/bridge is offline/i.test(text)) delete next[id];
+          }
+          return next;
+        });
+      }
+    });
+  }, [subscribe, refresh]);
 
   // 1 s cadence only for the expiry countdown labels.
   useEffect(() => {
@@ -95,22 +218,29 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
     return () => window.clearInterval(timer);
   }, []);
 
+  const mode = bridgeMode(health, sseReachable);
+  const approveBlocked = mode === "offline" || mode === "not_configured";
+
   const decide = useCallback(
     async (approvalId: string, action: "approve" | "reject") => {
       setDecisions((current) => ({ ...current, [approvalId]: "pending" }));
       setDecisionErrors((current) => ({ ...current, [approvalId]: "" }));
       try {
         if (action === "approve") {
-          await approveAction(approvalId);
+          const response = await approveAction(approvalId);
           setDecisions((current) => ({ ...current, [approvalId]: "approved" }));
+          if (response.execution_mode) {
+            setModes((current) => ({
+              ...current,
+              [approvalId]: response.execution_mode as string,
+            }));
+          }
         } else {
           await rejectAction(approvalId);
           setDecisions((current) => ({ ...current, [approvalId]: "rejected" }));
         }
-        // Drop it from the queue right away; the next poll confirms.
-        setApprovals((current) =>
-          current.filter((item) => item.id !== approvalId),
-        );
+        // Keep the settled card until the next poll confirms the ledger;
+        // it is the honest "result after approve" surface.
       } catch (error) {
         setDecisions((current) => ({ ...current, [approvalId]: "error" }));
         setDecisionErrors((current) => ({
@@ -151,6 +281,8 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
 
   if (visible.length === 0) return <>{fallback}</>;
 
+  const showBridgeHelp = mode !== "online";
+
   return (
     <section
       aria-label="Pending desktop tool approvals"
@@ -161,26 +293,67 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
           {visible.length}
         </span>
+        {showBridgeHelp && <BridgeChip mode={mode} />}
       </div>
       <p className="mt-1 text-xs text-muted-text">
         Nothing runs on your desktop until you approve it here. Each approval
         executes exactly once and expires on its deadline.
       </p>
+      {showBridgeHelp && (
+        <p className="mt-2 text-[11px] text-muted-text">
+          {mode === "offline"
+            ? "The desktop bridge is offline — approve is paused until it answers. Reject still works."
+            : mode === "not_configured"
+              ? "The desktop bridge is not configured on this server — approve is paused. Reject still works."
+              : "Checking desktop bridge status…"}
+        </p>
+      )}
       <ul className="mt-4 space-y-3">
         {visible.map((approval) => {
           const state = decisions[approval.id] ?? "idle";
           const settled = state === "approved" || state === "rejected";
-          const secondsLeft = remainingSeconds(approval.expires_at);
+          const secondsLeft = remainingSeconds(approval.expires_at, nowTick);
+          const expired = secondsLeft === 0;
+          const execMode =
+            modes[approval.id] ??
+            socialExecutionMode(approval.tool, approval.parameters, health);
+          const approveDisabled =
+            state === "pending" || expired || approveBlocked;
+          const approveReason = expired
+            ? "This approval expired and can no longer run."
+            : approveBlocked
+              ? BRIDGE_REASON[mode as Exclude<BridgeMode, "online" | "unknown">]
+              : undefined;
           return (
             <li
               key={approval.id}
               className="rounded-[16px] border bg-surface p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold">{approval.tool}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold">
+                      {approvalActionLabel(approval.tool, approval.parameters)}
+                    </p>
+                    {execMode === "dry_run" && (
+                      <span className="rounded-full bg-soft-blue px-2 py-0.5 text-[10px] font-semibold text-primary">
+                        Dry run: nothing will be posted
+                      </span>
+                    )}
+                    {execMode === "live" && (
+                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700">
+                        Live posting enabled
+                      </span>
+                    )}
+                    {expired && !settled && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-text">
+                        Expired
+                      </span>
+                    )}
+                    {!settled && <BridgeChip mode={mode} />}
+                  </div>
                   <p className="mt-0.5 text-[11px] text-muted-text">
-                    {approval.id} · task {approval.task_id} · expires in{" "}
-                    {formatRemaining(secondsLeft)}
+                    {approval.tool} · {approval.id} · task {approval.task_id} ·
+                    expires in {formatRemaining(secondsLeft)}
                   </p>
                   <p className="mt-2 break-all rounded bg-muted px-3 py-2 font-mono text-[11px] text-muted-text">
                     {parameterSummary(approval.parameters)}
@@ -196,23 +369,43 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
                           : "bg-red-100 text-red-700",
                       )}>
                       {state === "approved"
-                        ? "Approved — running once"
+                        ? execMode === "dry_run"
+                          ? "Approved — dry run, nothing was posted"
+                          : "Approved — running once"
                         : "Rejected — will never run"}
                     </span>
                   ) : (
                     <>
-                      <Button
-                        size="sm"
-                        onClick={() => void decide(approval.id, "approve")}
-                        disabled={state === "pending" || secondsLeft === 0}>
-                        <Check className="mr-1.5 size-3.5" />
-                        {state === "pending" ? "Approving…" : "Approve"}
-                      </Button>
+                      {approveReason && (
+                        <span id={`approve-why-${approval.id}`} className="sr-only">
+                          {approveReason}
+                        </span>
+                      )}
+                      {approveReason ? (
+                        <Tooltip content={approveReason} position="bottom">
+                          <Button
+                            size="sm"
+                            onClick={() => void decide(approval.id, "approve")}
+                            disabled={approveDisabled}
+                            aria-describedby={`approve-why-${approval.id}`}>
+                            <Check className="mr-1.5 size-3.5" />
+                            {state === "pending" ? "Approving…" : "Approve"}
+                          </Button>
+                        </Tooltip>
+                      ) : (
+                        <Button
+                          size="sm"
+                          onClick={() => void decide(approval.id, "approve")}
+                          disabled={approveDisabled}>
+                          <Check className="mr-1.5 size-3.5" />
+                          {state === "pending" ? "Approving…" : "Approve"}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => void decide(approval.id, "reject")}
-                        disabled={state === "pending"}>
+                        disabled={state === "pending" || expired}>
                         <X className="mr-1.5 size-3.5" />
                         Reject
                       </Button>
@@ -221,15 +414,15 @@ export function ApprovalQueue({ fallback = null }: { fallback?: ReactNode }) {
                 </div>
               </div>
               {state === "error" && decisionErrors[approval.id] && (
-                <p className="mt-2 text-[11px] text-red-600">
-                  {decisionErrors[approval.id]} — the action did not run. Retry
-                  or reject it.
+                <p role="alert" className="mt-2 text-[11px] text-red-600">
+                  {decisionErrorText(decisionErrors[approval.id])}
                 </p>
               )}
             </li>
           );
         })}
       </ul>
+      {showBridgeHelp && mode !== "unknown" && <StartBridgeDisclosure />}
     </section>
   );
 }

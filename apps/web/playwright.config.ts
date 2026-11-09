@@ -36,6 +36,10 @@ const apiEnv = {
   HOME: process.env.HOME ?? "",
   AION_TEST_MODE: "1",
   AION_DISABLE_MODEL_CALLS: "1",
+  // Phase 3A: a configured-but-unreachable bridge is the default E2E
+  // state (offline chip + disabled Approve), distinct from "not
+  // configured". The live suite overrides this with its own secret.
+  AION_AGENT_SECRET: "aion-e2e-agent-secret",
   AION_MEMORY_DB_PATH: join(TEMP_ROOT, "memory.db"),
   AION_APPROVAL_DB_PATH: join(TEMP_ROOT, "approvals.db"),
   AION_PROFILE_DB_PATH: join(TEMP_ROOT, "profile.db"),

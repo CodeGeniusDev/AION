@@ -26,6 +26,7 @@ import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
+import { DESKTOP_BRIDGE_START_CMD } from "@/lib/desktop";
 import { useRealtime } from "@/components/layout/realtime-provider";
 
 /** Poll cadence for health/history/audit (ms). The ApprovalQueue owns its
@@ -35,8 +36,6 @@ const POLL_INTERVAL_MS = 10_000;
 /** History rows whose task output we additionally fetch (bounded so the
  * page never fans out more than 8 detail requests per refresh). */
 const OUTPUT_FETCH_LIMIT = 8;
-export const DESKTOP_BRIDGE_START_CMD =
-  "cd desktop && export AION_AGENT_SECRET=... && python -m aion_desktop.bridge";
 
 type SectionState = "loading" | "ready" | "error";
 
