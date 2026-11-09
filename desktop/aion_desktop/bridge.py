@@ -402,11 +402,36 @@ def build_app(secret: str, port: int) -> FastAPI:
         "oauth_dir": str(config.get("oauth_dir", "~/.aion")),
     }
 
+    def _social_modes() -> dict[str, Any]:
+        """Secret-free execution-mode report for /health: per platform,
+        "live" only when THIS machine's config, provider env secret and
+        token vault all satisfy the live gate — the same triple check
+        ``social_post`` applies at execution time. Any failure (missing
+        token, insecure vault file) reports dry_run, never live."""
+        social_cfg = app.state.social
+        live_enabled = bool(social_cfg.get("live_enabled", False))
+        vault = TokenVault(social_cfg.get("oauth_dir", "~/.aion"))
+        platforms: dict[str, str] = {}
+        for platform, provider in PROVIDERS.items():
+            try:
+                open_gate = provider.live_gate_open(live_enabled, vault)
+            except Exception:
+                open_gate = False
+            platforms[platform] = "live" if open_gate else "dry_run"
+        return {"live_enabled": live_enabled, "platforms": platforms}
+
     # Define routes inside build_app so `app` is in scope
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        """Health check: no authentication required."""
-        return {"status": "healthy", "service": "AION Desktop Agent Bridge"}
+        """Health check: no authentication required. The `social` block
+        reports dry-run/live execution modes derived from local config
+        and vault state — booleans and mode strings only, never tokens,
+        client secrets, file paths or account ids."""
+        return {
+            "status": "healthy",
+            "service": "AION Desktop Agent Bridge",
+            "social": _social_modes(),
+        }
 
     def _require_secret(request: Request) -> None:
         """Constant-time shared-secret check (401 on failure)."""

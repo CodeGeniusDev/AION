@@ -226,3 +226,87 @@ def test_provider_registry_covers_only_official_platforms() -> None:
     for provider in PROVIDERS.values():
         assert provider.spec.authorize_url.startswith("https://")
         assert provider.spec.token_url.startswith("https://")
+
+
+# ---------------------------------------------------------------------------
+# /health social execution modes — the API's only dry-run/live signal
+# ---------------------------------------------------------------------------
+
+def _health_client(tmp_path, monkeypatch, *, live_enabled: bool) -> "object":
+    """Build the bridge app with a controlled social config and return a
+    TestClient. ``oauth_dir`` points at tmp_path so vault state is real."""
+    import aion_desktop.bridge as bridge_module
+    from fastapi.testclient import TestClient
+
+    real_load = bridge_module.load_config
+
+    def fake_load(base_dir=None):
+        config = real_load(base_dir)
+        config["social"] = {"live_enabled": live_enabled}
+        config["oauth_dir"] = str(tmp_path)
+        return config
+
+    monkeypatch.setattr(bridge_module, "load_config", fake_load)
+    app = bridge_module.build_app("unit-test-secret", port=0)
+    return TestClient(app)
+
+
+def _clear_social_env(monkeypatch) -> None:
+    for var in (
+        "AION_SOCIAL_META_CLIENT_SECRET",
+        "AION_SOCIAL_PINTEREST_CLIENT_SECRET",
+        "AION_SOCIAL_TIKTOK_CLIENT_SECRET",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_health_reports_dry_run_without_config(tmp_path, monkeypatch) -> None:
+    """live_enabled off → every platform dry_run, even with tokens+secrets."""
+    _clear_social_env(monkeypatch)
+    monkeypatch.setenv("AION_SOCIAL_META_CLIENT_SECRET", "s")
+    TokenVault(tmp_path).store("meta", TokenSet(access_token="t"))
+    client = _health_client(tmp_path, monkeypatch, live_enabled=False)
+    social = client.get("/health").json()["social"]
+    assert social["live_enabled"] is False
+    assert set(social["platforms"]) == {"facebook", "instagram", "pinterest", "tiktok"}
+    assert set(social["platforms"].values()) == {"dry_run"}
+
+
+def test_health_live_requires_env_secret_and_vault_token(tmp_path, monkeypatch) -> None:
+    """The reported mode is 'live' ONLY when config + provider env secret
+    + vault token all hold — the same triple gate the executor applies.
+    Each missing leg must report dry_run, never live."""
+    _clear_social_env(monkeypatch)
+
+    # Config on, but no env secret and no vault token → all dry_run.
+    client = _health_client(tmp_path, monkeypatch, live_enabled=True)
+    platforms = client.get("/health").json()["social"]["platforms"]
+    assert set(platforms.values()) == {"dry_run"}
+
+    # Vault token but still no env secret → still dry_run.
+    TokenVault(tmp_path).store("meta", TokenSet(access_token="t"))
+    TokenVault(tmp_path).store("pinterest", TokenSet(access_token="t"))
+    TokenVault(tmp_path).store("tiktok", TokenSet(access_token="t"))
+    platforms = client.get("/health").json()["social"]["platforms"]
+    assert set(platforms.values()) == {"dry_run"}
+
+    # Env secrets but no vault tokens → still dry_run.
+    fresh = tmp_path / "empty-vault"
+    client2 = _health_client(fresh, monkeypatch, live_enabled=True)
+    monkeypatch.setenv("AION_SOCIAL_META_CLIENT_SECRET", "s")
+    monkeypatch.setenv("AION_SOCIAL_PINTEREST_CLIENT_SECRET", "s")
+    monkeypatch.setenv("AION_SOCIAL_TIKTOK_CLIENT_SECRET", "s")
+    platforms = client2.get("/health").json()["social"]["platforms"]
+    assert set(platforms.values()) == {"dry_run"}
+
+    # All three legs for every provider → every platform reports live.
+    # (instagram shares Meta's vault key + client secret, so the meta
+    # token opens both facebook and instagram.)
+    client3 = _health_client(tmp_path, monkeypatch, live_enabled=True)
+    platforms = client3.get("/health").json()["social"]["platforms"]
+    assert platforms == {
+        "facebook": "live",
+        "instagram": "live",
+        "pinterest": "live",
+        "tiktok": "live",
+    }
