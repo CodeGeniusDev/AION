@@ -141,3 +141,49 @@ through the approval ledger + one-time bridge grant (proven again in
   built (future phase).
 - AION root `.env` / `apps/api/.env`: set a strong `AION_AGENT_SECRET` and
   decide `AION_REQUIRE_AUTH` before anything leaves localhost.
+
+## UI Phase 3A — pending-approval card UX (this session)
+
+Commits `ef2cee9`, `1260c5d`, `ee2e90d` (Part A) and `8e5a20d` (hydration
+fix). The pending-approval card now tells the truth before and after a
+click: a proactive bridge chip distinguishes **offline** (configured but
+unreachable) from **not configured** (no `AION_AGENT_SECRET`), Approve is
+disabled with a tooltip/`aria-describedby` reason while Reject stays
+enabled, a live countdown flips to `Expired` (also via SSE), the offline
+error is a single sentence (`role="alert"`, no focus steal), `social_post`
+shows a dry-run badge derived from the bridge's real config/vault state
+(`execution_mode: "dry_run" | "live"` — live is impossible without config +
+env secret + vault token, proven by backend test), tool ids render as
+human labels via one shared helper, and a "How to start the bridge"
+disclosure shows the single shared start command with a Copy button (no
+real secret is ever rendered). Backend approval semantics are unchanged:
+offline approve still returns 503 and the row stays pending.
+
+### Hydration-gap fix (`8e5a20d`)
+
+E2E flakes were reproduced deterministically (20/20 failures per spec
+under 4x CDP CPU throttle) and traced to two real app gaps, both fixed at
+the source rather than in the tests:
+
+- Interactive shell controls were clickable before React hydration, so
+  early clicks/keystrokes were silently swallowed. `<html>` now carries
+  `data-hydrated="true"` once the root provider mounts — the app's real
+  readiness signal — and every spec waits on it via `gotoReady` /
+  `reloadReady` (`e2e/helpers.ts`). The theme toggle additionally works
+  without hydration at all: the no-flash script owns a delegated
+  `[data-theme-toggle]` click handler (DOM + localStorage +
+  `aion:theme-changed` for React state).
+- A slow in-flight `/api/desktop/health` probe could resurrect "offline"
+  over a newer `bridge.status` SSE event; health responses are now
+  sequence-checked against SSE events. The SSE E2E also routes health for
+  the whole test so stray real probes cannot publish contradicting events.
+- The theme sweep caught a latent dark-mode AA contrast failure
+  (`text-red-600` on dark surfaces, exposed once specs seed expired
+  approvals); all `text-red-600` text usages now use the theme-aware
+  `text-danger-text` token and the settled-state badges use
+  success/danger soft+text+border tokens.
+
+Stress evidence: the two formerly flaky specs went 40/40 at normal speed
+and 40/40 under `AION_E2E_CPU_THROTTLE=4`; the full suite passed 3
+consecutive runs (78 passed, 2 intentional live skips) and once more
+under `yes > /dev/null` x4 (load avg ~52).

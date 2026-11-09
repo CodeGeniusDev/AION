@@ -229,3 +229,34 @@ The frontend workflow page now renders user-clicked template suggestions,
 real CRUD/history actions, and live run refreshes. No desktop, browser, file,
 or social tool can enter a workflow because create and edit share the strict
 model-safe agent whitelist.
+
+## 14. UI Phase 3A — approval card UX + hydration fix (branch `abdullah`)
+
+Shared `apps/api` files changed in 3A (all additive; approval gate,
+one-time grant, params redaction and Gemini declarations untouched):
+
+| File | Change |
+| --- | --- |
+| `models/approval.py` | Additive `execution_mode` field on approval responses. |
+| `routes/approvals.py` | Approve response now reports `execution_mode`. |
+| `routes/desktop.py` | `/api/desktop/health` reports `configured` + bridge `social` platform modes. |
+| `routes/test_fixture.py` | TTL override for expiry tests; `POST /api/_test/bridge-status` publishes a real `bridge.status` SSE event (404-guarded, `AION_TEST_MODE` only). |
+| `services/approval_service.py` | `execution_mode_for` derived from real config/vault state; TTL override for fixtures. |
+| `tests/test_desktop_approvals.py`, `tests/test_test_fixture_phase2a.py` | Backend coverage: execution_mode safety, fixture guards. |
+
+`desktop/aion_desktop/bridge.py` `/health` now reports per-platform social
+`dry_run`/`live` modes from actual config + `TokenVault` state (no secrets
+in the payload); covered by `desktop/tests/test_social.py`.
+
+Frontend: `approval-queue.tsx` rework (bridge chip, disabled Approve,
+countdown/expiry, dry-run badge, bridge-start disclosure + copy, human
+tool labels), shared helpers `lib/approval-ui.ts` + `lib/desktop.ts`,
+`desktop-view.tsx` uses the shared start command.
+
+Hydration fix (`8e5a20d`, web-only — no shared `apps/api` files):
+`data-hydrated` readiness attribute, hydration-independent theme toggle
+via the no-flash script's delegated `[data-theme-toggle]` handler +
+`aion:theme-changed` sync, sequence-checked health/SSE reconciliation in
+the approval queue, `e2e/helpers.ts` (`gotoReady`/`reloadReady`,
+`AION_E2E_CPU_THROTTLE`), and `text-red-600` → `text-danger-text` token
+migration fixing a latent dark-mode contrast failure.
