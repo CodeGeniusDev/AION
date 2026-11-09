@@ -507,10 +507,130 @@ def test_desktop_health_reports_reachable_bridge(store, bridge):
 def test_desktop_health_reports_offline_bridge_without_error(store, monkeypatch):
     """An unreachable bridge is data (reachable=false, HTTP 200), never an
     HTTP error — the Desktop tab renders an offline pill, not a crash."""
+    import routes.desktop as routes_desktop
+    monkeypatch.setattr(
+        routes_desktop, "settings",
+        replace(routes_desktop.settings, agent_secret=""),
+    )
     mock = MockBridgeClient(fail_health=True)
     monkeypatch.setattr(
         approval_service_module._default_approval_service, "_bridge_client", mock,
     )
     response = client.get("/api/desktop/health")
     assert response.status_code == 200
-    assert response.json() == {"reachable": False, "status": None}
+    body = response.json()
+    assert body["reachable"] is False
+    assert body["status"] is None
+    # Phase 3A additive fields: configured reflects whether this backend
+    # holds AION_AGENT_SECRET (empty in tests → not configured).
+    assert body["configured"] is False
+    assert body["social"] is None
+
+
+# ---------------------------------------------------------------------------
+# Phase 3A: execution_mode (dry_run/live) derived from bridge health
+# ---------------------------------------------------------------------------
+
+def test_execution_mode_for_never_live_without_bridge_report():
+    """Unit-level contract: 'live' requires the bridge's own per-platform
+    report; every other shape — missing block, missing platform, older
+    bridge — is dry_run. Request parameters cannot influence it."""
+    from services.approval_service import execution_mode_for
+
+    params = {"platform": "facebook", "content": "hi", "live": True}
+    assert execution_mode_for("social_post", params, None) == "dry_run"
+    assert execution_mode_for("social_post", params, {}) == "dry_run"
+    assert execution_mode_for("social_post", params, {"social": {}}) == "dry_run"
+    assert execution_mode_for(
+        "social_post", params,
+        {"social": {"platforms": {"facebook": "dry_run"}}},
+    ) == "dry_run"
+    assert execution_mode_for(
+        "social_post", params,
+        {"social": {"platforms": {"pinterest": "live"}}},  # wrong platform
+    ) == "dry_run"
+    assert execution_mode_for(
+        "social_post", params,
+        {"social": {"platforms": {"facebook": "live"}}},
+    ) == "live"
+    # Tools without a dry-run concept never report a mode.
+    assert execution_mode_for("file_write", {"path": "x"}, {"social": {"platforms": {"facebook": "live"}}}) is None
+
+
+def test_approve_response_reports_dry_run_for_social_post(store, bridge):
+    """The mock bridge health carries no social block → the honest mode
+    is dry_run, surfaced on the approve response."""
+    result = _request(
+        tool="social_post",
+        parameters={"platform": "facebook", "content": "hello"},
+    )
+    approve = client.post(f"/api/approvals/{result['approval_id']}/approve")
+    assert approve.status_code == 202
+    assert approve.json()["execution_mode"] == "dry_run"
+
+
+def test_approve_response_reports_live_only_from_bridge_report(store, monkeypatch):
+    """'live' appears only when the bridge's own health payload reports
+    the platform live — i.e. its config + env secret + vault token all
+    held on that machine. A spoofed request parameter changes nothing."""
+    mock = MockBridgeClient()
+    mock_health = mock.health
+
+    def health_with_live():
+        payload = mock_health()
+        payload["social"] = {
+            "live_enabled": True,
+            "platforms": {"facebook": "live", "instagram": "dry_run"},
+        }
+        return payload
+
+    mock.health = health_with_live
+    monkeypatch.setattr(
+        approval_service_module._default_approval_service, "_bridge_client", mock,
+    )
+    _patch_settings(monkeypatch, approval_dispatch_async=False)
+    result = _request(
+        tool="social_post",
+        parameters={"platform": "facebook", "content": "hi", "live": True},
+    )
+    approve = client.post(f"/api/approvals/{result['approval_id']}/approve")
+    assert approve.status_code == 202
+    assert approve.json()["execution_mode"] == "live"
+
+    # A platform the bridge reports dry_run stays dry_run even though a
+    # sibling platform is live.
+    result2 = _request(
+        tool="social_post",
+        parameters={"platform": "instagram", "content": "hi"},
+    )
+    approve2 = client.post(f"/api/approvals/{result2['approval_id']}/approve")
+    assert approve2.json()["execution_mode"] == "dry_run"
+
+
+def test_approve_response_omits_mode_for_plain_tools(store, bridge):
+    result = _request(tool="file_read", parameters={"path": "notes.txt"})
+    approve = client.post(f"/api/approvals/{result['approval_id']}/approve")
+    assert approve.status_code == 202
+    assert approve.json()["execution_mode"] is None
+
+
+def test_desktop_health_passes_through_social_modes(store, monkeypatch):
+    """GET /api/desktop/health surfaces the bridge's secret-free social
+    block verbatim (mode strings only — never tokens or paths)."""
+    mock = MockBridgeClient()
+    def health_with_social():
+        return {
+            "status": "healthy",
+            "service": "AION Desktop Agent Bridge",
+            "social": {"live_enabled": False, "platforms": {"facebook": "dry_run"}},
+        }
+    mock.health = health_with_social
+    monkeypatch.setattr(
+        approval_service_module._default_approval_service, "_bridge_client", mock,
+    )
+    response = client.get("/api/desktop/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reachable"] is True
+    assert body["social"]["platforms"]["facebook"] == "dry_run"
+    assert "http" not in json.dumps(body).lower()

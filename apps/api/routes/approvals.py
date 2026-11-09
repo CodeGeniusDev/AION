@@ -21,7 +21,11 @@ from auth.dependency import get_current_principal, resolve_tenant_id, require_ro
 from config import settings
 from models.approval import ApprovalExecuteResponse, ApprovalRecord, ApprovalsResponse, AuditResponse
 from models.auth import Role
-from services.approval_service import ApprovalError, get_approval_service
+from services.approval_service import (
+    ApprovalError,
+    execution_mode_for,
+    get_approval_service,
+)
 from services.desktop_bridge_client import BridgeError
 
 router = APIRouter(tags=["approvals"])
@@ -76,8 +80,9 @@ async def approve_action(
     actor_key_id = principal.key_id if principal is not None else None
     try:
         # Probe before the atomic claim so an offline bridge leaves the row
-        # pending and safely retryable.
-        service.bridge().health()
+        # pending and safely retryable. The payload also carries the
+        # bridge's own dry-run/live report, surfaced on the response.
+        health_payload = service.bridge().health()
         claimed = service.approve_and_claim(
             approval_id, tenant_id=tenant_id, actor_key_id=actor_key_id,
         )
@@ -109,6 +114,7 @@ async def approve_action(
         status="running",
         expires_at=claimed.expires_at,
         requires="human_approval",
+        execution_mode=execution_mode_for(claimed.tool, claimed.parameters, health_payload),
     )
 
 

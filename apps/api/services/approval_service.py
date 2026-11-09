@@ -64,6 +64,28 @@ def is_protected(tool: str) -> bool:
     return tool in _protected_set()
 
 
+def execution_mode_for(
+    tool: str, parameters: dict[str, Any], health_payload: dict[str, Any] | None,
+) -> str | None:
+    """Additive Phase 3A: the real dry-run/live mode for tools that have
+    one (currently only ``social_post``).
+
+    The ONLY source of truth is the bridge's own ``/health`` ``social``
+    block, which the desktop agent derives from its local config
+    (``social.live_enabled``), provider env secrets and the 0600 token
+    vault — the same triple gate the executor applies. Request parameters
+    can never influence this. Anything short of an explicit per-platform
+    "live" report is reported as "dry_run": the safe direction, since a
+    missing/older bridge simply cannot post live. Returns None for tools
+    with no dry-run concept."""
+    if tool != "social_post":
+        return None
+    social = (health_payload or {}).get("social") or {}
+    platforms = social.get("platforms") or {}
+    platform = str(parameters.get("platform", "")).strip().lower()
+    return "live" if platforms.get(platform) == "live" else "dry_run"
+
+
 class ApprovalService:
     def __init__(
         self,
@@ -86,6 +108,7 @@ class ApprovalService:
         self, *, tool: str, parameters: dict[str, Any],
         tenant_id: str, actor_key_id: str | None,
         title: str | None = None, task_id: str | None = None,
+        ttl_seconds: int | None = None,
     ) -> ApprovalRecord:
         """Create a task (or link an existing one) plus a pending_approval
         ledger row, and push an alert. Nothing executes here — by design."""
@@ -105,7 +128,10 @@ class ApprovalService:
         record = self.store.create(
             task_id=task_id, tenant_id=tenant_id,
             requested_by_key_id=actor_key_id, tool=tool,
-            parameters=parameters, ttl_seconds=settings.approval_ttl_seconds,
+            parameters=parameters,
+            ttl_seconds=(
+                settings.approval_ttl_seconds if ttl_seconds is None else ttl_seconds
+            ),
         )
         self.store.audit(
             event="requested", approval_id=record.id, task_id=task_id,

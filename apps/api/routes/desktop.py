@@ -10,6 +10,7 @@ route never touches the bridge secret.
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth.dependency import get_current_principal, resolve_tenant_id, require_role
+from config import settings
 from models.approval import (
     ApprovalExecuteResponse,
     ApprovalExecutionRequest,
@@ -32,6 +33,10 @@ async def desktop_health(
     bridge is data (reachable=false), not an HTTP error. The probe sends
     no secret and the response carries no URL, token or tool material."""
     client = get_approval_service().bridge()
+    # Whether this backend can ever authenticate to the bridge. Without
+    # AION_AGENT_SECRET every dispatch would fail — surfaced as data so
+    # the UI can say "not configured" instead of "offline".
+    configured = bool(settings.agent_secret)
     try:
         payload = client.health()
     except BridgeError:
@@ -42,10 +47,15 @@ async def desktop_health(
             publish_bridge_status(_resolve(principal), reachable=False, bridge_status=None)
         except Exception:
             pass
-        return DesktopHealthResponse(reachable=False, status=None)
+        return DesktopHealthResponse(reachable=False, status=None, configured=configured)
     status = payload.get("status") if isinstance(payload, dict) else None
+    social = payload.get("social") if isinstance(payload, dict) else None
     result = DesktopHealthResponse(
         reachable=True, status=status if isinstance(status, str) else "healthy",
+        configured=configured,
+        # The bridge's social block is already secret-free (mode strings
+        # and booleans only); pass it through only in the expected shape.
+        social=social if isinstance(social, dict) else None,
     )
     # Phase 2B: notify SSE subscribers of bridge status change.
     try:

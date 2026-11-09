@@ -58,6 +58,11 @@ class ApprovalExecuteResponse(BaseModel):
     status: ApprovalStatus
     expires_at: str
     requires: str = "human_approval"
+    # Additive (Phase 3A): "dry_run" | "live" for tools with a dry-run
+    # mode (currently only social_post), derived from the bridge's own
+    # health report of its local config + token vault — never from
+    # request parameters. None for tools with no dry-run concept.
+    execution_mode: str | None = None
 
 
 class ApprovalsResponse(BaseModel):
@@ -71,6 +76,15 @@ class DesktopHealthResponse(BaseModel):
 
     reachable: bool
     status: str | None = None
+    # Additive (Phase 3A): whether THIS backend holds bridge credentials
+    # (AION_AGENT_SECRET). False means approvals can never dispatch —
+    # "not configured" is a different state from "configured but offline".
+    configured: bool = True
+    # Additive (Phase 3A): the bridge's own secret-free execution-mode
+    # report, e.g. {"live_enabled": false, "platforms": {"facebook":
+    # "dry_run", ...}}. Passed through verbatim; None when unreachable
+    # or when an older bridge doesn't report it.
+    social: dict[str, Any] | None = None
 
 
 class AuditEvent(BaseModel):

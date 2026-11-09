@@ -44,6 +44,7 @@ class TestTestModeGuard:
             ("/api/_test/seed/approval", {"tool": "desktop_list_apps"}),
             ("/api/_test/seed/conversation", {"user_message": "x"}),
             ("/api/_test/seed/profile", {"display_name": "A", "username": "a"}),
+            ("/api/_test/bridge-status", {"reachable": True}),
         ],
     )
     def test_returns_404_when_flag_off(self, client_off, path, payload):

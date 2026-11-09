@@ -66,6 +66,14 @@ class SeedApproval(BaseModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
     title: str | None = None
     task_id: str | None = None
+    # Phase 3A: lets E2E expire a pending card deterministically instead
+    # of waiting out the real TTL. None keeps the production default.
+    ttl_seconds: int | None = None
+
+
+class BridgeStatusEvent(BaseModel):
+    reachable: bool
+    status: str | None = None
 
 
 class SeedConversation(BaseModel):
@@ -187,6 +195,7 @@ async def seed_approval(payload: SeedApproval) -> dict[str, Any]:
             actor_key_id=None,
             title=payload.title,
             task_id=payload.task_id,
+            ttl_seconds=payload.ttl_seconds,
         )
     except ApprovalError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -212,6 +221,21 @@ async def seed_conversation(payload: SeedConversation) -> dict[str, Any]:
         "user": user.model_dump(),
         "assistant": assistant.model_dump() if assistant else None,
     }
+
+
+@router.post("/bridge-status")
+async def publish_bridge_status_event(payload: BridgeStatusEvent) -> dict[str, Any]:
+    """Phase 3A: emit a real ``bridge.status`` SSE event through the same
+    publisher the health route uses, so E2E can prove the approval card
+    reacts to bridge transitions live — without needing a real bridge.
+    The event carries only reachable/status, exactly like production."""
+    _require_test_mode()
+    from auth.dependency import resolve_tenant_id
+    from realtime.publishers import publish_bridge_status
+
+    tenant_id = resolve_tenant_id(None)
+    publish_bridge_status(tenant_id, reachable=payload.reachable, bridge_status=payload.status)
+    return {"published": True, "reachable": payload.reachable}
 
 
 @router.post("/seed/profile")
