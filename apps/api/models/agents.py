@@ -12,6 +12,11 @@ class Agent(BaseModel):
     status: AgentStatus
     confidence: int = Field(ge=0, le=100)
     specialty: str
+    measured_success_rate: float | None = None
+    total_runs: int = 0
+    successful_runs: int = 0
+    runs_last_24h: int = 0
+    declared_proficiency: float | None = None
 
 
 class AgentsResponse(BaseModel):
